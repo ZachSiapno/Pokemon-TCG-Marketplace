@@ -1,0 +1,83 @@
+<!--
+ collection.html: shows the cards a player owns.
+ /collection        shows YOUR cards (you have to be logged in)
+ /collection/zach   shows the cards of the player named zach (anyone can look)
+
+ A card you own more than once is shown one time with a badge like x3.
+ The boxes at the top filter and sort the cards.
+
+ collection.js does the work. collection.css makes it look right.
+ Page address: /collection and /collection/:username   (server.js sends this file for both)
+-->
+<!DOCTYPE html>
+<html>
+    <head>
+        <title>Collection</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <!-- these start with / because the page can be opened from two different addresses -->
+        <link rel="stylesheet" href="/collection.css">
+    </head>
+
+    <body>
+        <div class="topbar">
+            <a href="/">Home</a>
+            <a href="/market.html">Marketplace</a>
+            <a href="/packs">Buy packs</a>
+            <a href="/collection">My collection</a>
+        </div>
+
+        <!-- collection.js writes the player's name here, like "Your collection" or "zach's collection" -->
+        <h1 id="title">Collection</h1>
+
+        <!-- loading text, or a red error -->
+        <p id="message">Loading collection...</p>
+
+        <!-- "25 cards, 21 different" and how many of each rarity -->
+        <div id="summary" hidden>
+            <p id="counts"></p>
+            <ul id="tierCounts"></ul>
+        </div>
+
+        <!-- filters and sorting. collection.js fills in the set choices. -->
+        <div id="controls" hidden>
+            <label>
+                Name
+                <input type="text" id="search" placeholder="Type a card name...">
+            </label>
+            <label>
+                Set
+                <select id="setFilter">
+                    <option value="">All sets</option>
+                </select>
+            </label>
+            <label>
+                Rarity
+                <select id="tierFilter">
+                    <option value="">All rarities</option>
+                    <option value="legendary">Legendary</option>
+                    <option value="ultra">Ultra</option>
+                    <option value="rare">Rare</option>
+                    <option value="uncommon">Uncommon</option>
+                    <option value="common">Common</option>
+                </select>
+            </label>
+            <label>
+                Sort by
+                <select id="sortBy">
+                    <option value="set">Set and number</option>
+                    <option value="rarity">Rarity (highest first)</option>
+                    <option value="name">Name (A to Z)</option>
+                    <option value="copies">Most copies</option>
+                </select>
+            </label>
+        </div>
+
+        <!-- "Showing 10 of 21 different cards" -->
+        <p id="showing"></p>
+
+        <!-- collection.js adds one box for each card here -->
+        <div id="grid"></div>
+
+        <script src="/collection.js"></script>
+    </body>
+</html>

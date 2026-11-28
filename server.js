@@ -764,6 +764,86 @@ app.post("/packs/buy", authMiddleware, async (req, res) => {
   }
 });
 
+/*
+  COLLECTION
+*/
+
+// The page that shows a player's cards. The page is the same for everyone.
+// collection.js reads the player's name from the address and asks the data route below for their cards.
+//   /collection             your own cards (collection.js asks /me who you are)
+//   /collection/Zach        the cards of the player named ZachSiapno, which anyone can look at
+app.get("/collection", (req, res) => {
+  res.sendFile(__dirname + "/public/collection.html");
+});
+
+app.get("/collection/:username", (req, res) => {
+  res.sendFile(__dirname + "/public/collection.html");
+});
+
+
+// GET /users/:username/collection (for example /users/ZachSiapno/collection)
+// The cards one player owns. Anyone can ask, because collections are public (they will also show on profiles).
+// Only the username and the cards are sent. Never an email, a password or the coins.
+//
+// A player who owns 3 copies of a card still gets ONE entry for it, with "copies": 3.
+// The database stores one row per copy (user_cards), so COUNT(*) with GROUP BY adds the copies up.
+//
+// Success would give back a 200 status code and give the following result:
+//  { username: "ZachSiapno", total: 25, unique: 21, cards: [{ id, name, localId, rarity, tier, image, setId, copies }, ...] }
+//   total represents every copy of a card added up, unique represents how many different cards.
+// Failure: 404 "User not found", or 500 "Could not load the collection"
+app.get("/users/:username/collection", (req, res) => {
+  pool.query("SELECT id, username FROM users WHERE username = $1", [req.params.username])
+    .then((userResult) => {
+      if (userResult.rows.length === 0) {
+        return res.status(404).send("User not found");
+      }
+      let user = userResult.rows[0];
+
+      // Every card this player owns, joined to the cards table for its name, picture and so on.
+      // GROUP BY c.id puts all copies of the same card into one row.
+      return pool.query(
+        `SELECT c.id, c.name, c.local_id, c.rarity, c.tier, c.image, c.set_id, COUNT(*) AS copies
+        FROM user_cards uc
+        JOIN cards c ON c.id = uc.card_id
+        WHERE uc.user_id = $1
+        GROUP BY c.id
+        ORDER BY c.set_id, c.local_id`,
+        [user.id]
+      ).then((cardResult) => {
+        let total = 0;
+        let cards = cardResult.rows.map((row) => {
+          let copies = Number(row.copies);
+          total = total + copies;
+
+          // The table only keeps the start of the picture address. A size and file type are added.
+          // low is a smaller picture than the high one used for the pack opening, so a big collection loads faster.
+          let image = null;
+          if (row.image) {
+            image = row.image + "/low.webp";
+          }
+
+          return {
+            id: row.id,
+            name: row.name,
+            localId: row.local_id,
+            rarity: row.rarity,
+            tier: row.tier,
+            image: image,
+            setId: row.set_id,
+            copies: copies
+          };
+        });
+
+        return res.json({ username: user.username, total: total, unique: cards.length, cards: cards });
+      });
+    })
+    .catch((error) => {
+      console.log(error);
+      res.status(500).send("Could not load the collection");
+    });
+});
+
 
 
 app.post("/follow", async (req, res) => {
