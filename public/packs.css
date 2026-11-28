@@ -1,0 +1,548 @@
+/*
+    packs.css
+
+    Styling for packs.html: the pack choice, a box for each series with a box for each set inside it
+    (like market.html), and the pack opening screen where the 5 cards flip over.
+    The colors match market.css and card.css.
+*/
+
+/* ---------- colors: change them here to change the whole page ---------- */
+
+:root {
+    --blue: #1d6fd1;
+    --light-blue: #46c1ee;
+    --dark: #0b2545;
+    --yellow: #ffcb05;
+    --page: #f7f9fc;
+    --white: #ffffff;
+    --muted: #667085;
+    --line: #e3e8f0;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+/* Without this, a "hidden" element would still show if a rule below gives it a display. */
+[hidden] {
+    display: none !important;
+}
+
+html {
+    background: var(--page);
+    border-top: 8px solid var(--blue);
+}
+
+body {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 24px;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    color: var(--dark);
+    line-height: 1.4;
+}
+
+/* While the pack opening screen is open, the page behind it should not scroll. */
+body.no-scroll {
+    overflow: hidden;
+}
+
+h1 {
+    margin: 8px 0 12px;
+    font-size: 2rem;
+}
+
+a {
+    color: var(--blue);
+    text-decoration: none;
+}
+
+a:hover {
+    text-decoration: underline;
+}
+
+/* ---------- top bar ---------- */
+
+.topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.topbar a {
+    padding: 6px 14px;
+    background: var(--white);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font-weight: 600;
+}
+
+.topbar a:hover {
+    background: var(--yellow);
+    border-color: var(--yellow);
+    color: var(--dark);
+    text-decoration: none;
+}
+
+/* The coin balance, pushed to the right end of the bar. */
+#coinBox {
+    margin-left: auto;
+    padding: 6px 16px;
+    background: var(--dark);
+    color: var(--white);
+    border-radius: 999px;
+    font-weight: 600;
+}
+
+#coinBox strong {
+    color: var(--yellow);
+}
+
+#message {
+    margin: 16px 0 8px;
+    font-weight: 600;
+}
+
+#loginNote {
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    background: var(--white);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+}
+
+/* ---------- choosing a pack ---------- */
+
+#packTypes {
+    margin: 16px 0;
+    padding: 14px 18px 12px;
+    background: var(--white);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+}
+
+#packTypes legend {
+    padding: 0 8px;
+    font-weight: 700;
+}
+
+#packTypes label {
+    display: inline-block;
+    margin: 0 10px 8px 0;
+    padding: 10px 16px;
+    background: var(--page);
+    border: 2px solid var(--line);
+    border-radius: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+/* The chosen pack gets a blue outline. (:has finds a label that contains a checked radio.) */
+#packTypes label:has(input:checked) {
+    border-color: var(--blue);
+    background: #eaf3ff;
+}
+
+#odds {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+/* ---------- searching the sets ---------- */
+
+.search {
+    margin: 12px 0 0;
+    padding: 14px 18px;
+    background: var(--white);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+}
+
+.search label {
+    display: block;
+    margin-bottom: 6px;
+    font-weight: 700;
+}
+
+.search input {
+    width: 100%;
+    max-width: 420px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    font-size: 1rem;
+}
+
+/* ---------- one series, and the sets in it ---------- */
+
+section {
+    margin-top: 28px;
+    padding: 20px;
+    background: var(--white);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    box-shadow: 0 2px 8px rgba(11, 37, 69, 0.08);
+}
+
+section h2 {
+    width: fit-content;
+    margin: 0 0 16px;
+    border-bottom: 4px solid var(--yellow);
+}
+
+.sets {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 16px;
+}
+
+.sets > div {
+    min-height: 210px;
+    padding: 16px 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    background: var(--page);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    transition: transform 0.15s, box-shadow 0.15s;
+}
+
+.sets > div:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 8px 20px rgba(11, 37, 69, 0.15);
+}
+
+.sets img {
+    height: 60px;
+    width: auto;
+    max-width: 100%;
+    object-fit: contain;
+    margin-bottom: 10px;
+}
+
+.sets h3 {
+    margin: 0 0 4px;
+    font-size: 1rem;
+}
+
+.sets p {
+    margin: 0 0 4px;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.sets .browse {
+    margin-bottom: 10px;
+    font-size: 0.85rem;
+}
+
+/* ---------- buttons (shared by the Buy buttons and the pack opening screen) ---------- */
+
+button {
+    padding: 8px 18px;
+    background: var(--blue);
+    color: var(--white);
+    border: 0;
+    border-radius: 999px;
+    font-size: 0.95rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+    background: var(--dark);
+}
+
+button:disabled {
+    background: #c3cad6;
+    cursor: not-allowed;
+}
+
+/* ---------- the pack opening screen ---------- */
+
+/* Covers the whole window with a dark layer, and the white-on-dark box sits in the middle. */
+#reveal {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 10;
+    padding: 24px 12px;
+    overflow-y: auto;                      /* scroll inside the screen if it is taller than the window */
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    background: rgba(11, 37, 69, 0.96);
+    backdrop-filter: blur(4px);            /* blurs the page behind it so it does not distract */
+    -webkit-backdrop-filter: blur(4px);
+}
+
+.reveal-box {
+    width: 100%;
+    max-width: 1040px;
+    margin: auto 0;
+    text-align: center;
+    color: var(--white);
+}
+
+.reveal-box h2 {
+    margin: 0 0 4px;
+}
+
+#revealHint {
+    margin: 0 0 20px;
+    color: #c9d6ea;
+}
+
+/* The row of 5 cards. They wrap onto a second row if the window is narrow. */
+#packCards {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 18px;
+}
+
+/*
+    Colors for each rarity. These only SET a variable. Nothing shows the color until a rule below uses it:
+    a face-down card uses it only while the mouse is over it, and a flipped card always uses it.
+*/
+.pack-card[data-tier="common"]    { --tier-color: #9aa3ad; }
+.pack-card[data-tier="uncommon"]  { --tier-color: #3fb86a; }
+.pack-card[data-tier="rare"]      { --tier-color: #3b8bff; }
+.pack-card[data-tier="ultra"]     { --tier-color: #a35cff; }
+.pack-card[data-tier="legendary"] { --tier-color: #ffc933; }
+
+/* One card. It is a button, so the keyboard works too (Tab to a card, then Enter or Space). */
+.pack-card {
+    width: 180px;
+    aspect-ratio: 5 / 7;
+    padding: 0;
+    background: none;
+    border-radius: 12px;
+    perspective: 900px;                    /* gives the flip some depth */
+    font-weight: normal;
+}
+
+.pack-card:hover:not(:disabled) {
+    background: none;
+}
+
+/* The part that actually turns over. */
+.pack-card .inner {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    transform-style: preserve-3d;
+    transition: transform 0.6s;
+}
+
+.pack-card.flipped .inner {
+    transform: rotateY(180deg);
+}
+
+/* Both sides sit on top of each other. backface-visibility hides whichever side is turned away. */
+.back,
+.front {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    border-radius: 12px;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    overflow: hidden;
+}
+
+/*
+    The face-down side. A blue card with diagonal stripes and a ring in the middle.
+    It is our own simple design, not the official card back.
+*/
+.back {
+    background:
+        radial-gradient(circle at 50% 50%, var(--yellow) 0 11%, var(--dark) 11.5% 17%, transparent 17.5%),
+        repeating-linear-gradient(45deg, #2a82e4 0 14px, #1d6fd1 14px 28px);
+    border: 6px solid var(--dark);
+    transition: box-shadow 0.2s, transform 0.2s;
+}
+
+/*
+    THE HOVER GLOW. A face-down card shows its rarity color only while the mouse is over it
+    (or while it has keyboard focus). Cards that are not hovered look exactly the same.
+*/
+.pack-card:not(.flipped):hover .back,
+.pack-card:not(.flipped):focus-visible .back {
+    box-shadow: 0 0 0 4px var(--tier-color), 0 0 26px 8px var(--tier-color);
+    transform: translateY(-4px);
+}
+
+/* The face-up side. Turned around by default (180deg), so it is hidden until the card flips. */
+.front {
+    transform: rotateY(180deg);
+    display: flex;
+    flex-direction: column;
+    background: var(--white);
+    color: var(--dark);
+    border: 3px solid var(--tier-color);
+    box-shadow: 0 0 18px 2px var(--tier-color);
+}
+
+.front img {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    object-fit: contain;
+}
+
+/* Shown instead of the picture when a card has no picture (or it does not load). */
+.noimage {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
+    font-weight: 700;
+    background: var(--page);
+}
+
+.info {
+    padding: 4px 6px 6px;
+    font-size: 0.8rem;
+    line-height: 1.2;
+    background: var(--white);
+}
+
+.info strong {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* NEW, or "x3" for how many copies you own now. */
+.badge {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    padding: 2px 8px;
+    background: var(--yellow);
+    color: var(--dark);
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 800;
+}
+
+.badge.copies {
+    background: var(--dark);
+    color: var(--white);
+}
+
+/* Legendary cards get a light that sweeps across them once they are flipped. */
+.pack-card[data-tier="legendary"] .front::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%);
+    background-size: 250% 100%;
+    animation: shimmer 2.4s linear infinite;
+    pointer-events: none;                  /* lets clicks pass through it */
+}
+
+@keyframes shimmer {
+    from { background-position: 150% 0; }
+    to   { background-position: -50% 0; }
+}
+
+/* ---------- the summary after all 5 cards are flipped ---------- */
+
+#results {
+    margin-top: 22px;
+}
+
+#summary {
+    margin: 0 0 8px;
+    font-size: 1.1rem;
+    font-weight: 700;
+}
+
+#gotList {
+    margin: 0 auto;
+    padding: 0;
+    max-width: 520px;
+    list-style: none;
+    color: #c9d6ea;
+}
+
+#gotList a {
+    color: var(--yellow);
+}
+
+.reveal-buttons {
+    margin-top: 24px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+}
+
+.reveal-buttons button {
+    padding: 10px 22px;
+}
+
+/* The Close button is plain, so the Reveal all and Open another buttons stand out. */
+#closeReveal {
+    background: transparent;
+    border: 2px solid #c9d6ea;
+}
+
+#closeReveal:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.15);
+}
+
+/* ---------- narrower screens ---------- */
+
+@media (max-width: 1000px) {
+    .sets {
+        grid-template-columns: repeat(3, 1fr);
+    }
+}
+
+@media (max-width: 640px) {
+    .sets {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    /* three cards fit across a phone, so the five wrap into 3 and 2 */
+    .pack-card {
+        width: 104px;
+    }
+
+    #packCards {
+        gap: 12px;
+    }
+
+    .info {
+        font-size: 0.65rem;
+    }
+}
+
+/* People who ask their device for less motion get no flipping animation or shimmer. */
+@media (prefers-reduced-motion: reduce) {
+    .pack-card .inner,
+    .back {
+        transition: none;
+    }
+
+    .pack-card[data-tier="legendary"] .front::after {
+        animation: none;
+    }
+}

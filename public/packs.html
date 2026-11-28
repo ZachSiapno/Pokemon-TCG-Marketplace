@@ -1,0 +1,85 @@
+<!--
+ packs.html: the pack shop.
+ You pick a kind of pack (Standard or Premium), then click Buy on a set.
+ The 5 cards you get appear face down. Click a card to flip it over (or use "Reveal all").
+ Hovering a face-down card shows a glow in its rarity color; the real card stays hidden until you flip it.
+
+ packs.js does the work. packs.css makes it look right.
+ Page address: /packs   (server.js sends this file for that address)
+-->
+<!DOCTYPE html>
+<html>
+    <head>
+        <title>Booster Packs</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <!-- these start with / because they must load the same way from every address -->
+        <link rel="stylesheet" href="/packs.css">
+    </head>
+
+    <body>
+        <!-- links on the left, the coin balance on the right -->
+        <div class="topbar">
+            <a href="/">Home</a>
+            <a href="/market.html">Marketplace</a>
+            <span id="coinBox">Coins: <strong id="coins">...</strong></span>
+        </div>
+
+        <h1>Booster Packs</h1>
+
+        <!-- packs.js writes into this line: loading text, errors (in red) or a short note -->
+        <p id="message">Loading packs...</p>
+
+        <!-- shown only when nobody is logged in -->
+        <p id="loginNote" hidden>You need to <a href="/login.html">log in</a> to buy packs.</p>
+
+        <!-- Choose the kind of pack. packs.js fills in the prices from the server. -->
+        <fieldset id="packTypes">
+            <legend>Choose a pack</legend>
+            <label>
+                <input type="radio" name="packType" value="standard" checked>
+                <span id="label-standard">Standard</span>
+            </label>
+            <label>
+                <input type="radio" name="packType" value="premium">
+                <span id="label-premium">Premium</span>
+            </label>
+            <p id="odds"></p>
+        </fieldset>
+
+        <div class="search">
+            <label for="search">Find a set</label>
+            <input type="text" id="search" placeholder="Type a set name...">
+        </div>
+
+        <!-- packs.js adds one section for each series here, and inside it a box for each set -->
+        <div id="series"></div>
+
+        <!--
+         The pack opening screen. It covers the page while you open a pack.
+         It starts hidden (the "hidden" word below). packs.js shows it after a pack is bought.
+        -->
+        <div id="reveal" hidden>
+            <div class="reveal-box">
+                <h2 id="revealTitle"></h2>
+                <p id="revealHint">Click a card to flip it.</p>
+
+                <!-- packs.js puts the 5 cards in here -->
+                <div id="packCards"></div>
+
+                <div id="results" hidden>
+                    <p id="summary"></p>
+                    <ul id="gotList"></ul>
+                </div>
+
+                <div class="reveal-buttons">
+                    <button id="revealAll">Reveal all</button>
+                    <button id="openAnother" hidden>Open another</button>
+                    <button id="closeReveal">Close</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- keep this at the bottom so everything above exists when the script runs -->
+        <script src="/packs.js"></script>
+    </body>
+</html>

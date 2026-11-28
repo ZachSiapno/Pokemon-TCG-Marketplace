@@ -545,6 +545,18 @@ let tierOrder = ["common", "uncommon", "rare", "ultra", "legendary"];
 // (Tiny sets like trainer kits would just give the same few cards again and again.)
 let minCardsForPack = 20;
 
+
+// Sets that are not real booster packs (promo collections and the like), so they cannot be bought.
+// Any set whose id starts with "tk-" (trainer kits) is left out too. Add more ids here if you want.
+let excludedSets = ["2021swsh", "basep", "bwp", "dpp", "hgssp", "mep", "np", "P-A", "smp", "svp", "swshp", "xyp", "sve"];
+
+// true if this set may be sold as a pack
+function canSellSet(setId) {
+  if (setId.startsWith("tk-")) {
+    return false;
+  }
+  return !excludedSets.includes(setId);
+}
 // Roll the dice for ONE card slot. Gives back "common", "uncommon", "rare", "ultra" or "legendary".
 // Example with the standard odds: a roll under 60 is common, 60 to 84 is uncommon, and so on.
 function rollTier(odds) {
@@ -595,6 +607,14 @@ async function pickCard(client, setId, tier) {
   return null;
 }
 
+
+// GET /packs
+// The pack shop page. The page itself gets its data from /packs/options, /sets and /me.
+app.get("/packs", (req, res) => {
+  res.sendFile(__dirname + "/public/packs.html");
+});
+
+
 // GET /packs/options
 // What can be bought: the pack types (price, odds) and the sets that have enough cards.
 // The page gets each set's name and logo from the /sets route, using these ids.
@@ -612,9 +632,11 @@ app.get("/packs/options", (req, res) => {
     .then((result) => {
       let sets = [];
       for (let row of result.rows) {
-        sets.push({ id: row.set_id, cardCount: Number(row.card_count) });
+        // leave out promo collections and trainer kits
+        if (canSellSet(row.set_id)) {
+          sets.push({ id: row.set_id, cardCount: Number(row.card_count) });
+        }
       }
-
       res.json({ packTypes: packTypes, sets: sets });
     })
     .catch((error) => {
@@ -642,6 +664,11 @@ app.post("/packs/buy", authMiddleware, async (req, res) => {
     return res.status(400).send("Invalid pack");
   }
   let pack = packTypes[packType];
+
+  // Promo collections and trainer kits cannot be bought, even if someone sends the request by hand
+  if (!canSellSet(setId)) {
+    return res.status(400).send("That set is not available as a pack");
+  }
 
   // A transaction needs ONE connection that we keep until we are done
   let client = await pool.connect();
