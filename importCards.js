@@ -19,8 +19,8 @@ let env = require("./env.json");
 let tcgdexUrl = "https://api.tcgdex.net/v2/en";
 
 // Which sets to import: a list of set ids, or the word "all"
-let setsToImport = ["base1", "base2", "swsh3"];   // for testing
-// let setsToImport = "all";                      // for the full import
+//let setsToImport = ["base1", "base2", "swsh3"];   // for testing
+let setsToImport = "all";                      // for the full import
 
 // How long to wait between requests to TCGdex, in milliseconds.
 // The problem before I added this was that TCGdex is free, and answered "503" and refused to answer for some cases
