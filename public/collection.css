@@ -1,0 +1,280 @@
+/*
+    collection.css
+
+    Styling for collection.html: the summary, the filter boxes and the grid of cards.
+    The colors match packs.css and market.css, and the rarity colors are the same as on the pack opening screen.
+*/
+
+/* ---------- colors: change them here to change the whole page ---------- */
+
+:root {
+    --blue: #1d6fd1;
+    --dark: #0b2545;
+    --yellow: #ffcb05;
+    --page: #f7f9fc;
+    --white: #ffffff;
+    --muted: #667085;
+    --line: #e3e8f0;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+/* Without this, a "hidden" element would still show if a rule below gives it a display. */
+[hidden] {
+    display: none !important;
+}
+
+html {
+    background: var(--page);
+    border-top: 8px solid var(--blue);
+}
+
+body {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 24px;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    color: var(--dark);
+    line-height: 1.4;
+}
+
+h1 {
+    margin: 8px 0 12px;
+    font-size: 2rem;
+}
+
+a {
+    color: var(--blue);
+    text-decoration: none;
+}
+
+a:hover {
+    text-decoration: underline;
+}
+
+/* ---------- top bar ---------- */
+
+.topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.topbar a {
+    padding: 6px 14px;
+    background: var(--white);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font-weight: 600;
+}
+
+.topbar a:hover {
+    background: var(--yellow);
+    border-color: var(--yellow);
+    color: var(--dark);
+    text-decoration: none;
+}
+
+#message {
+    margin: 16px 0 8px;
+    font-weight: 600;
+}
+
+/* ---------- the summary ---------- */
+
+#counts {
+    margin: 0 0 8px;
+    font-size: 1.1rem;
+    font-weight: 600;
+}
+
+/* One small pill for each rarity, with the same colors as the card borders. */
+#tierCounts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 16px;
+    padding: 0;
+    list-style: none;
+}
+
+#tierCounts li {
+    padding: 4px 12px;
+    background: var(--white);
+    border: 2px solid var(--tier-color);
+    border-radius: 999px;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+/* ---------- filters and sorting ---------- */
+
+#controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin: 0 0 12px;
+    padding: 14px 18px;
+    background: var(--white);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+}
+
+#controls label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--muted);
+}
+
+#controls input,
+#controls select {
+    min-width: 160px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-size: 1rem;
+    color: var(--dark);
+    background: var(--white);
+}
+
+#showing {
+    margin: 8px 0;
+    color: var(--muted);
+}
+
+/* ---------- the grid of cards ---------- */
+
+#grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 16px;
+}
+
+/* One owned card. It is a link, so clicking it opens the card's page. */
+.owned-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    aspect-ratio: 5 / 7;
+    overflow: hidden;
+    background: var(--white);
+    color: var(--dark);
+    border: 3px solid var(--tier-color);
+    border-radius: 12px;
+    box-shadow: 0 0 14px 1px var(--tier-color);
+    transition: transform 0.15s;
+}
+
+.owned-card:hover {
+    transform: translateY(-4px);
+    text-decoration: none;
+}
+
+.owned-card img {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    object-fit: contain;
+}
+
+/* Shown instead of the picture when a card has no picture (or it does not load). */
+.noimage {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
+    font-weight: 700;
+    text-align: center;
+    overflow-wrap: anywhere;               /* a very long name wraps instead of running off the card */
+    background: var(--page);
+}
+
+.info {
+    padding: 4px 6px 6px;
+    font-size: 0.8rem;
+    line-height: 1.2;
+    background: var(--white);
+}
+
+.info strong {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* "x3": how many copies the player owns. Only cards owned more than once get one. */
+.copies {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    padding: 2px 8px;
+    background: var(--dark);
+    color: var(--white);
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 800;
+}
+
+/* ---------- the rarity colors (the same as on the pack opening screen) ---------- */
+
+[data-tier="common"]    { --tier-color: #9aa3ad; }
+[data-tier="uncommon"]  { --tier-color: #3fb86a; }
+[data-tier="rare"]      { --tier-color: #3b8bff; }
+[data-tier="ultra"]     { --tier-color: #a35cff; }
+[data-tier="legendary"] { --tier-color: #ffc933; }
+
+/* Legendary cards get a light that sweeps across them, like on the pack opening screen. */
+.owned-card[data-tier="legendary"]::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%);
+    background-size: 250% 100%;
+    animation: shimmer 2.4s linear infinite;
+    pointer-events: none;                  /* lets clicks pass through it */
+}
+
+@keyframes shimmer {
+    from { background-position: 150% 0; }
+    to   { background-position: -50% 0; }
+}
+
+/* Anyone who asked their device for less motion gets no animation. */
+@media (prefers-reduced-motion: reduce) {
+    .owned-card {
+        transition: none;
+    }
+
+    .owned-card[data-tier="legendary"]::after {
+        animation: none;
+    }
+}
+
+/* ---------- small screens ---------- */
+
+@media (max-width: 640px) {
+    body {
+        padding: 14px;
+    }
+
+    #grid {
+        grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+        gap: 10px;
+    }
+
+    #controls input,
+    #controls select {
+        min-width: 130px;
+    }
+}

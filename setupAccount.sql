@@ -5,6 +5,8 @@ CREATE TABLE users (
 	username VARCHAR(30),
 	email VARCHAR(255),
 	password_hash TEXT
+	coins INT NOT NULL DEFAULT 100 CHECK (coins >= 0)
+
 );
 
 CREATE TABLE follows (
@@ -29,10 +31,12 @@ CREATE TABLE cards (
     set_id TEXT,
     local_id TEXT,
     rarity TEXT,
-    image TEXT
+    image TEXT,
+    tier TEXT NOT NULL DEFAULT 'common'
 );
 
-CREATE INDEX cards_set_rarity_index ON cards (set_id, rarity);
+-- Makes "pick a random card of this tier from this set" fast, which pack opening does for every card
+CREATE INDEX cards_set_tier_index ON cards (set_id, tier);
 
 -- Which cards each user owns (one row per copy)
 CREATE TABLE user_cards (

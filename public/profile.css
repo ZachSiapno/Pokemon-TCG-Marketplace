@@ -1,0 +1,60 @@
+/*
+    profile.css
+
+    Styling for the collection part of profile.html: the card count, a row of the player's best cards,
+    and the link to the full collection. The rarity colors are the same as on the pack opening screen.
+*/
+
+#collection {
+    margin: 24px 0;
+}
+
+/* The row of up to 5 best cards */
+#collectionPreview {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 12px 0;
+}
+
+/* One small card. It is a link to the card's page. */
+.preview-card {
+    display: flex;
+    flex-direction: column;
+    width: 110px;
+    aspect-ratio: 5 / 7;
+    overflow: hidden;
+    background: #ffffff;
+    color: #0b2545;
+    border: 3px solid var(--tier-color);
+    border-radius: 8px;
+    box-shadow: 0 0 10px 1px var(--tier-color);
+    text-decoration: none;
+}
+
+.preview-card img {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    object-fit: contain;
+}
+
+/* Shown instead of the picture when a card has no picture (or it does not load). */
+.preview-name {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    text-align: center;
+    overflow-wrap: anywhere;
+    background: #f7f9fc;
+}
+
+.preview-card[data-tier="common"]    { --tier-color: #9aa3ad; }
+.preview-card[data-tier="uncommon"]  { --tier-color: #3fb86a; }
+.preview-card[data-tier="rare"]      { --tier-color: #3b8bff; }
+.preview-card[data-tier="ultra"]     { --tier-color: #a35cff; }
+.preview-card[data-tier="legendary"] { --tier-color: #ffc933; }
