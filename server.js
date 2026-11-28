@@ -518,6 +518,208 @@ app.get("/profile/:username", async (req, res) => {
   }
 });
 
+/*
+  PACKS
+*/
+
+// The kinds of packs. Every pack has 5 cards.
+// "odds" are the chances (in percent) for ONE card slot to be each tier.
+// Each pack type's odds add up to 100. Change the numbers here to change the game.
+let packTypes = {
+  standard: {
+    price: 50,
+    cardCount: 5,
+    odds: { common: 60, uncommon: 25, rare: 10, ultra: 4, legendary: 1 }
+  },
+  premium: {
+    price: 150,
+    cardCount: 5,
+    odds: { common: 30, uncommon: 30, rare: 20, ultra: 15, legendary: 5 }
+  }
+};
+
+// The tiers, from lowest to highest
+let tierOrder = ["common", "uncommon", "rare", "ultra", "legendary"];
+
+// A set needs at least this many cards before it can be sold as a pack.
+// (Tiny sets like trainer kits would just give the same few cards again and again.)
+let minCardsForPack = 20;
+
+// Roll the dice for ONE card slot. Gives back "common", "uncommon", "rare", "ultra" or "legendary".
+// Example with the standard odds: a roll under 60 is common, 60 to 84 is uncommon, and so on.
+function rollTier(odds) {
+  let roll = Math.random() * 100;   // a number from 0 up to (but not including) 100
+  let total = 0;
+
+  for (let tier of tierOrder) {
+    total = total + odds[tier];
+    if (roll < total) {
+      return tier;
+    }
+  }
+
+  return "common";   // only reached if the odds do not add up to 100
+}
+
+// Pick one random card from a set, in a tier.
+// If the set has no card in that tier (older sets have no "legendary" cards, for example),
+// try the tiers below it first, and then the tiers above it.
+// "client" is the database connection that the buy route is using for its transaction.
+async function pickCard(client, setId, tier) {
+  let start = tierOrder.indexOf(tier);
+
+  // The order to try: the rolled tier, then each lower tier, then each higher tier
+  let tiersToTry = [];
+  for (let i = start; i >= 0; i--) {
+    tiersToTry.push(tierOrder[i]);
+  }
+  for (let i = start + 1; i < tierOrder.length; i++) {
+    tiersToTry.push(tierOrder[i]);
+  }
+
+  for (let tryTier of tiersToTry) {
+    let result = await client.query(
+      `SELECT id, name, local_id, rarity, tier, image
+      FROM cards
+      WHERE set_id = $1 AND tier = $2
+      ORDER BY RANDOM()
+      LIMIT 1`,
+      [setId, tryTier]
+    );
+
+    if (result.rows.length > 0) {
+      return result.rows[0];
+    }
+  }
+
+  return null;
+}
+
+// GET /packs/options
+// What can be bought: the pack types (price, odds) and the sets that have enough cards.
+// The page gets each set's name and logo from the /sets route, using these ids.
+// Success: 200 and { packTypes: { standard: { price: 50, cardCount: 5, odds: {...} }, ... },
+//                    sets: [{ id: "base1", cardCount: 102 }, ...] }
+app.get("/packs/options", (req, res) => {
+  pool.query(
+    `SELECT set_id, COUNT(*) AS card_count
+    FROM cards
+    GROUP BY set_id
+    HAVING COUNT(*) >= $1
+    ORDER BY set_id`,
+    [minCardsForPack]
+  )
+    .then((result) => {
+      let sets = [];
+      for (let row of result.rows) {
+        sets.push({ id: row.set_id, cardCount: Number(row.card_count) });
+      }
+
+      res.json({ packTypes: packTypes, sets: sets });
+    })
+    .catch((error) => {
+      console.log(error);
+      res.status(500).send("Could not load the packs");
+    });
+});
+
+// POST /packs/buy
+// Buy one pack. Body: { setId: "base1", packType: "standard" }
+// authMiddleware makes sure the user is logged in and puts their id in req.userId.
+//
+// Everything below happens inside ONE database transaction:
+// either ALL of it happens (coins taken AND cards saved), or NONE of it does.
+// That way a crash halfway can never take someone's coins without giving cards.
+//
+// Success: 200 and { cards: [{ id, name, localId, rarity, tier, image, copies }, ...], coins: 50 }
+//   "copies" is how many of that card the user owns now (1 means it is new for them).
+// Errors: 400 (bad request, set not for sale, not enough coins), 403 (not logged in), 500
+app.post("/packs/buy", authMiddleware, async (req, res) => {
+  let { setId, packType } = req.body || {};
+
+  // Check what was sent. The pack type has to be one of OUR pack types.
+  if (typeof setId !== "string" || typeof packType !== "string" || !packTypes.hasOwnProperty(packType)) {
+    return res.status(400).send("Invalid pack");
+  }
+  let pack = packTypes[packType];
+
+  // A transaction needs ONE connection that we keep until we are done
+  let client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    // Is this set big enough to be sold as a pack?
+    let sizeResult = await client.query("SELECT COUNT(*) AS n FROM cards WHERE set_id = $1", [setId]);
+    if (Number(sizeResult.rows[0].n) < minCardsForPack) {
+      await client.query("ROLLBACK");
+      return res.status(400).send("That set is not available as a pack");
+    }
+
+    // Take the coins, but ONLY if the user has enough. This one query checks and subtracts,
+    // so two buys at the same moment cannot both spend the same coins.
+    let spent = await client.query(
+      `UPDATE users SET coins = coins - $1
+      WHERE id = $2 AND coins >= $1
+      RETURNING coins`,
+      [pack.price, req.userId]
+    );
+    if (spent.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(400).send("Not enough coins");
+    }
+
+    // Open the pack: roll a tier for each slot, pick a card, and save it to the user's collection
+    let cards = [];
+    for (let slot = 0; slot < pack.cardCount; slot++) {
+      let tier = rollTier(pack.odds);
+      let card = await pickCard(client, setId, tier);
+
+      await client.query(
+        "INSERT INTO user_cards (user_id, card_id) VALUES ($1, $2)",
+        [req.userId, card.id]
+      );
+
+      // How many copies does the user own now? (Counts copies from earlier packs too.)
+      let copiesResult = await client.query(
+        "SELECT COUNT(*) AS n FROM user_cards WHERE user_id = $1 AND card_id = $2",
+        [req.userId, card.id]
+      );
+
+      // card.image is only the start of the address. Add the quality and file type.
+      let image = null;
+      if (card.image) {
+        image = card.image + "/high.webp";
+      }
+
+      cards.push({
+        id: card.id,
+        name: card.name,
+        localId: card.local_id,
+        rarity: card.rarity,
+        tier: card.tier,
+        image: image,
+        copies: Number(copiesResult.rows[0].n)
+      });
+    }
+
+    await client.query("COMMIT");
+    res.json({ cards: cards, coins: spent.rows[0].coins });
+  } catch (error) {
+    // Something went wrong. Undo everything, so no coins are lost.
+    console.log(error);
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackError) {
+      console.log(rollbackError);
+    }
+    res.status(500).send("Could not open the pack");
+  } finally {
+    // Give the connection back, whether it worked or not
+    client.release();
+  }
+});
+
 app.listen(port, hostname, () => {
   console.log(`http://${hostname}:${port}`);
 });
