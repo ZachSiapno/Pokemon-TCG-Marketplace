@@ -8,8 +8,8 @@
     "reset": "psql -U postgres -d pokemontcg -f resetAccounts.sql",
     "setupCards": "psql -U postgres -d pokemontcg -f cardsSetup.sql",
     "importCards": "node importCards.js",
-    "setupInventory": "psql -U postgres -d pokemontcg -f inventorySetup.sql"
-
+    "setupInventory": "psql -U postgres -d pokemontcg -f inventorySetup.sql",
+    "setupTiers": "psql -U postgres -d pokemontcg -f tiersSetup.sql"
   },
   "dependencies": {
     "argon2": "^0.45.2",

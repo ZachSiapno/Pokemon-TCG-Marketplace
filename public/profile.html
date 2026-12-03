@@ -3,6 +3,7 @@
 <html>
     <head> 
         <link rel="stylesheet" href="site.css">
+        <link rel="stylesheet" href="/profile.css">
     </head>
 
 
@@ -22,7 +23,14 @@
         <div id="followUnfollow"></div>
 
         <div id="error"></div>
-
+        <!-- The player's cards. profile.js shows this once the profile has loaded. -->
+        <div id="collection" hidden>
+            <h2>Collection</h2>
+            <p id="collectionCounts"></p>
+            <!-- profile.js puts up to 5 of the player's best cards here -->
+            <div id="collectionPreview"></div>
+            <a id="collectionLink">View the full collection</a>
+        </div>
         <div class="tabButtons">
             <button id="displayTab">Display</button>
             <button id="collectionTab">Collection</button>
