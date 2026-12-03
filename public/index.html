@@ -2,7 +2,7 @@
 
 <html>
     <head> 
-        <!-- <link rel="stylesheet" href="mainPage.css"> -->
+        <link rel="stylesheet" href="site.css">
     </head>
 
 
@@ -27,16 +27,42 @@
         </nav>
         
         <main class="posts">
-
             <form id="postForm">
+
+                <select id="postType">
+                    <option value="post">
+                        Normal Post
+                    </option>
+
+                    <option value="trade">
+                        Trade Post
+                    </option>
+                </select>
+
                 <textarea
                     id="content"
                     placeholder="What's on your mind?"
                 ></textarea>
 
+                <div id="tradeFields" style="display:none;">
+
+                    <input
+                        type="text"
+                        id="tradeOffer"
+                        placeholder="Cards you're offering"
+                    >
+
+                    <input
+                        type="text"
+                        id="tradeWant"
+                        placeholder="Cards you're looking for"
+                    >
+                </div>
+
                 <button type="submit">
                     Post
                 </button>
+
             </form>
 
             <div id="posts"></div>
