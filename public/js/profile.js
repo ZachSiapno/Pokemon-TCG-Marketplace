@@ -1,6 +1,7 @@
 const userId = Number(sessionStorage.getItem("userId")); // NOTE: USE TO CHECK IF YOUR PROFILE OR OTHER PROFILE LATER
 const username =
-    new URLSearchParams(window.location.search).get("user");
+    new URLSearchParams(window.location.search).get("user") ||
+    sessionStorage.getItem("username");
 
 const name = document.getElementById("name");
 const followers = document.getElementById("followers");
@@ -140,7 +141,6 @@ tradesTab.addEventListener("click", async () => {
         console.error(error);
         tradePostsContainer.innerHTML = "<p>Failed to load trade posts.</p>";
     }
-});
 });
 
 

@@ -45,18 +45,14 @@
                 ></textarea>
 
                 <div id="tradeFields" style="display:none;">
+                    <label>
+                        Card you're offering (from your collection)
+                        <select id="offerCard"></select>
+                    </label>
 
-                    <input
-                        type="text"
-                        id="tradeOffer"
-                        placeholder="Cards you're offering"
-                    >
-
-                    <input
-                        type="text"
-                        id="tradeWant"
-                        placeholder="Cards you're looking for"
-                    >
+                    <input type="text" id="wantSearch" placeholder="Search for the card you want...">
+                    <div id="wantResults"></div>
+                    <p id="wantChosen"></p>
                 </div>
 
                 <button type="submit">
@@ -65,6 +61,8 @@
 
             </form>
 
+            <input type="text" id="feedSearch" placeholder="Search posts and trades...">
+            <p id="feedMessage"></p>
             <div id="posts"></div>
 
         </main>

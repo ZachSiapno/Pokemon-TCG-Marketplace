@@ -886,72 +886,265 @@ app.post("/unfollow", async (req, res) => {
 
 
 
+/*
+  POSTS AND TRADES
+*/
+
+// GET /cards-search?q=pika
+// Looks up cards by name so the person making a trade can pick the card they want.
+app.get("/cards-search", async (req, res) => {
+  let q = req.query.q;
+  if (!q || q.length < 2) {
+    return res.json([]);
+  }
+
+  try {
+    let result = await pool.query(
+      `SELECT id, name, local_id, set_id
+      FROM cards
+      WHERE name ILIKE $1
+      ORDER BY name
+      LIMIT 10`,
+      ["%" + q + "%"]
+    );
+    res.json(result.rows);
+  } catch (err) {
+    console.log(err);
+    res.status(500).send("Search failed");
+  }
+});
+
+// GET /posts?q=text
+// The feed. If you are logged in, each trade also says if you own the card it wants (i_own_wanted)
+// and if you rejected it (rejected_by_me).
+// Rejected trades are hidden, UNLESS you typed something in the search bar. That is how you find them later.
 app.get("/posts", async (req, res) => {
+  // getUserId gives null if nobody is logged in, and that is fine here
+  let viewerId = getUserId(req.cookies.token);
+
+  let q = req.query.q;
+  if (!q) {
+    q = "";
+  }
+
   try {
     const data = await pool.query(
-      `
-      SELECT
-        posts.id,
-        users.username,
-        posts.content,
-        posts.post_type,
-        posts.trade_offer,
-        posts.trade_want,
-        posts.created_at
-      FROM posts
-      JOIN users
-      ON posts.user_id = users.id
-      ORDER BY posts.created_at DESC
-      LIMIT 20
-      `
+      `SELECT
+        p.id,
+        p.user_id AS poster_id,
+        u.username,
+        p.content,
+        p.post_type,
+        p.trade_offer,
+        p.trade_want,
+        p.trade_status,
+        p.offer_card_id,
+        p.want_card_id,
+        oc.image AS offer_image,
+        wc.image AS want_image,
+        acc.username AS accepted_by_username,
+        EXISTS (
+          SELECT 1 FROM trade_rejections r
+          WHERE r.post_id = p.id AND r.user_id = $1::int
+        ) AS rejected_by_me,
+        EXISTS (
+          SELECT 1 FROM user_cards uc
+          WHERE uc.user_id = $1::int AND uc.card_id = p.want_card_id
+        ) AS i_own_wanted
+      FROM posts p
+      JOIN users u ON p.user_id = u.id
+      LEFT JOIN users acc ON p.accepted_by = acc.id
+      LEFT JOIN cards oc ON p.offer_card_id = oc.id
+      LEFT JOIN cards wc ON p.want_card_id = wc.id
+      WHERE u.username ILIKE $2
+        OR p.content ILIKE $2
+        OR p.trade_offer ILIKE $2
+        OR p.trade_want ILIKE $2
+      ORDER BY p.created_at DESC
+      LIMIT 50`,
+      [viewerId, "%" + q + "%"]
     );
 
-    res.json(data.rows);
+    let posts = data.rows;
 
+    // The table only keeps the start of the picture address. Add a size and file type.
+    posts = posts.map((post) => {
+      post.offer_image = post.offer_image ? post.offer_image + "/low.webp" : null;
+      post.want_image = post.want_image ? post.want_image + "/low.webp" : null;
+      return post;
+    });
+    
+    // No search text: hide the trades this person rejected
+    if (q === "") {
+      posts = posts.filter((post) => !post.rejected_by_me);
+    }
+
+    res.json(posts);
   } catch (err) {
     console.log(err);
     res.sendStatus(500);
   }
 });
 
+// POST /posts   Body: { content }
+// A normal text post. (index.js was sending these, but there was no route for them yet.)
+app.post("/posts", authMiddleware, async (req, res) => {
+  let content = (req.body || {}).content;
 
+  if (typeof content !== "string" || content.trim() === "") {
+    return res.status(400).send("Write something first");
+  }
 
-app.post("/trade-posts", async (req, res) => {
-    const {
-        userId,
-        content,
-        tradeOffer,
-        tradeWant
-    } = req.body;
+  try {
+    await pool.query(
+      `INSERT INTO posts (user_id, post_type, content) VALUES ($1, 'post', $2)`,
+      [req.userId, content]
+    );
+    res.sendStatus(201);
+  } catch (err) {
+    console.log(err);
+    res.sendStatus(500);
+  }
+});
+
+// POST /trade-posts   Body: { content, offerCardId, wantCardId }
+// The user id comes from the login cookie (req.userId), not from the body,
+// so nobody can post a trade as somebody else.
+app.post("/trade-posts", authMiddleware, async (req, res) => {
+  let { content, offerCardId, wantCardId } = req.body || {};
+
+  if (typeof offerCardId !== "string" || typeof wantCardId !== "string" || offerCardId === wantCardId) {
+    return res.status(400).send("Pick two different cards");
+  }
+
+  try {
+    // You can only offer a card you really own
+    let owned = await pool.query(
+      "SELECT 1 FROM user_cards WHERE user_id = $1 AND card_id = $2 LIMIT 1",
+      [req.userId, offerCardId]
+    );
+    if (owned.rows.length === 0) {
+      return res.status(400).send("You do not own the card you are offering");
+    }
+
+    // Get both card names. They are saved in the old text columns (trade_offer / trade_want)
+    // so the profile page and the search still work.
+    let cardRows = await pool.query(
+      "SELECT id, name FROM cards WHERE id = ANY($1)",
+      [[offerCardId, wantCardId]]
+    );
+    let names = {};
+    for (let row of cardRows.rows) {
+      names[row.id] = row.name;
+    }
+    if (!names[offerCardId] || !names[wantCardId]) {
+      return res.status(400).send("Unknown card");
+    }
 
     await pool.query(
-        `
-        INSERT INTO posts
-        (
-            user_id,
-            post_type,
-            content,
-            trade_offer,
-            trade_want
-        )
-        VALUES
-        (
-            $1,
-            'trade',
-            $2,
-            $3,
-            $4
-        )
-        `,
-        [
-            userId,
-            content,
-            tradeOffer,
-            tradeWant
-        ]
+      `INSERT INTO posts (user_id, post_type, content, trade_offer, trade_want, offer_card_id, want_card_id)
+      VALUES ($1, 'trade', $2, $3, $4, $5, $6)`,
+      [req.userId, content || "", names[offerCardId], names[wantCardId], offerCardId, wantCardId]
+    );
+    res.sendStatus(201);
+  } catch (err) {
+    console.log(err);
+    res.status(500).send("Could not create the trade");
+  }
+});
+
+// POST /trades/:id/reject
+// Hides this trade for the logged in person ONLY. Nothing is deleted, so everyone else still sees it.
+app.post("/trades/:id/reject", authMiddleware, async (req, res) => {
+  let postId = Number(req.params.id);
+
+  try {
+    await pool.query(
+      `INSERT INTO trade_rejections (post_id, user_id)
+      SELECT id, $2 FROM posts WHERE id = $1 AND post_type = 'trade'
+      ON CONFLICT DO NOTHING`,
+      [postId, req.userId]
+    );
+    res.json({ message: "Rejected" });
+  } catch (err) {
+    console.log(err);
+    res.status(500).send("Could not reject the trade");
+  }
+});
+
+// POST /trades/:id/accept
+// Same idea as buying a pack: one transaction, so either the whole swap happens or none of it does.
+// Checks that BOTH people still own their card, then each user_cards row switches to the other person.
+app.post("/trades/:id/accept", authMiddleware, async (req, res) => {
+  let postId = Number(req.params.id);
+
+  let client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    // FOR UPDATE locks this trade so two people cannot accept it at the same time
+    let tradeResult = await client.query(
+      `SELECT id, user_id, offer_card_id, want_card_id
+      FROM posts
+      WHERE id = $1 AND post_type = 'trade' AND trade_status = 'open'
+      FOR UPDATE`,
+      [postId]
+    );
+    let trade = tradeResult.rows[0];
+
+    if (!trade || !trade.offer_card_id || !trade.want_card_id) {
+      await client.query("ROLLBACK");
+      return res.status(404).send("This trade is not available");
+    }
+    if (trade.user_id === req.userId) {
+      await client.query("ROLLBACK");
+      return res.status(400).send("You cannot accept your own trade");
+    }
+
+    // Does the person accepting own the card the poster wants?
+    let mine = await client.query(
+      "SELECT id FROM user_cards WHERE user_id = $1 AND card_id = $2 LIMIT 1",
+      [req.userId, trade.want_card_id]
+    );
+    if (mine.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(400).send("You do not own the card they want");
+    }
+
+    // Does the poster still own the card they offered? (They may have traded it away since)
+    let theirs = await client.query(
+      "SELECT id FROM user_cards WHERE user_id = $1 AND card_id = $2 LIMIT 1",
+      [trade.user_id, trade.offer_card_id]
+    );
+    if (theirs.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(400).send("The poster no longer owns the offered card");
+    }
+
+    // The swap: each card row now belongs to the other person
+    await client.query("UPDATE user_cards SET user_id = $1 WHERE id = $2", [req.userId, theirs.rows[0].id]);
+    await client.query("UPDATE user_cards SET user_id = $1 WHERE id = $2", [trade.user_id, mine.rows[0].id]);
+
+    // Mark the trade done. It stays in the feed and in search as history.
+    await client.query(
+      `UPDATE posts SET trade_status = 'completed', accepted_by = $1, accepted_at = NOW() WHERE id = $2`,
+      [req.userId, postId]
     );
 
-    res.sendStatus(201);
+    await client.query("COMMIT");
+    res.json({ message: "Trade completed" });
+  } catch (err) {
+    console.log(err);
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackError) {
+      console.log(rollbackError);
+    }
+    res.status(500).send("Could not complete the trade");
+  } finally {
+    client.release();
+  }
 });
 
 
