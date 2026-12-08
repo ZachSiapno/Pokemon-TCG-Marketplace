@@ -186,3 +186,203 @@ section h2 {
         grid-template-columns: repeat(2, 1fr);
     }
 }
+
+
+/* ---------- search all cards (catalog.js) ---------- */
+
+/* Without this, an element with the "hidden" word would still show if a rule below gives it a display. */
+[hidden] {
+    display: none !important;
+}
+
+/* The search box area: a white rounded box, like the series bubbles below it. */
+#catalogSearch {
+    margin-top: 20px;
+    padding: 20px;
+    background: var(--white);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    box-shadow: 0 2px 8px rgba(11, 37, 69, 0.08);
+}
+
+#catalogSearch h2 {
+    width: fit-content;
+    margin: 0 0 16px;
+    border-bottom: 4px solid var(--yellow);
+}
+
+/* The boxes in a row. On a narrow screen they wrap onto more rows. */
+#catalogForm {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 14px;
+}
+
+#catalogForm label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--muted);
+}
+
+#catalogForm input,
+#catalogForm select {
+    min-width: 170px;
+    max-width: 260px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-size: 1rem;
+    color: var(--dark);
+    background: var(--white);
+}
+
+#catalogSearch button {
+    padding: 9px 18px;
+    background: var(--blue);
+    color: var(--white);
+    border: none;
+    border-radius: 10px;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+#catalogSearch button:hover {
+    background: var(--light-blue);
+}
+
+#catalogSearch button:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+/* "Found 134 cards" or a red error. catalog.js sets the color. */
+#catalogMessage {
+    margin: 16px 0 8px;
+    font-weight: 600;
+}
+
+/* The results: as many cards in a row as fit, each at least 170px wide. */
+#catalogGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 16px;
+}
+
+#catalogMore {
+    display: block;
+    margin: 20px auto 0;
+}
+
+/* One card in the results. It is a link, so clicking it opens the card's page. */
+.catalog-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    aspect-ratio: 5 / 7.6;
+    overflow: hidden;
+    background: var(--white);
+    color: var(--dark);
+    border: 3px solid var(--tier-color);
+    border-radius: 12px;
+    box-shadow: 0 0 14px 1px var(--tier-color);
+    transition: transform 0.15s;
+}
+
+.catalog-card:hover {
+    transform: translateY(-4px);
+    text-decoration: none;
+}
+
+.catalog-card img {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    object-fit: contain;
+}
+
+/* Shown instead of the picture when a card has no picture (or it does not load). */
+.catalog-card .noimage {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
+    font-weight: 700;
+    text-align: center;
+    overflow-wrap: anywhere;           /* a very long name wraps instead of running off the card */
+    background: var(--page);
+}
+
+.catalog-card .info {
+    padding: 4px 6px 6px;
+    font-size: 0.8rem;
+    line-height: 1.2;
+    background: var(--white);
+}
+
+.catalog-card .info strong,
+.catalog-card .info span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.catalog-card .info .set-label {
+    color: var(--muted);
+}
+
+/* The rarity colors, the same as on the pack opening and collection pages */
+.catalog-card[data-tier="common"]    { --tier-color: #9aa3ad; }
+.catalog-card[data-tier="uncommon"]  { --tier-color: #3fb86a; }
+.catalog-card[data-tier="rare"]      { --tier-color: #3b8bff; }
+.catalog-card[data-tier="ultra"]     { --tier-color: #a35cff; }
+.catalog-card[data-tier="legendary"] { --tier-color: #ffc933; }
+
+/* Legendary cards get a light that sweeps across them, like on the collection page. */
+.catalog-card[data-tier="legendary"]::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%);
+    background-size: 250% 100%;
+    animation: catalogShimmer 2.4s linear infinite;
+    pointer-events: none;                  /* lets clicks pass through it */
+}
+
+@keyframes catalogShimmer {
+    from { background-position: 150% 0; }
+    to   { background-position: -50% 0; }
+}
+
+/* Anyone who asked their device for less motion gets no animation. */
+@media (prefers-reduced-motion: reduce) {
+    .catalog-card {
+        transition: none;
+    }
+
+    .catalog-card[data-tier="legendary"]::after {
+        animation: none;
+    }
+}
+
+@media (max-width: 640px) {
+    #catalogGrid {
+        grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+        gap: 10px;
+    }
+
+    #catalogForm input,
+    #catalogForm select {
+        min-width: 130px;
+    }
+}
+

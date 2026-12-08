@@ -1089,6 +1089,189 @@ app.get("/users/:username/trades", async (req, res) => {
   }
 });
 
+/*
+  CARD SEARCH (the marketplace page)
+*/
+
+// How many cards one batch of search results has. The page asks for the next batch with page=2, page=3 ...
+let searchPageSize = 60;
+
+// How a card's tier is turned into a number (common is lowest, legendary is highest), so SQL can sort by rarity.
+let tierRank = "CASE tier WHEN 'common' THEN 0 WHEN 'uncommon' THEN 1 WHEN 'rare' THEN 2 WHEN 'ultra' THEN 3 WHEN 'legendary' THEN 4 ELSE 0 END";
+
+// The ways the results can be sorted. The word the page sends (name, rarity or set) picks one of these.
+// This SQL is written here, by us. It is never built from text the browser sends, so nothing a visitor
+// types can end up inside the SQL.
+// local_id is text, so sorting by LENGTH first puts "2" before "10" (shorter numbers first).
+// The last item, id, makes sure cards with everything else equal always come in the same order,
+// otherwise a card could show up on two batches or on none.
+let searchSorts = {
+  name: "name ASC, set_id ASC, LENGTH(local_id) ASC, local_id ASC, id ASC",
+  rarity: tierRank + " DESC, name ASC, set_id ASC, LENGTH(local_id) ASC, local_id ASC, id ASC",
+  set: "set_id ASC, LENGTH(local_id) ASC, local_id ASC, id ASC"
+};
+
+
+// GET /catalog/cards
+// Search every card in our cards table (the cards imported from TCGdex), across all sets.
+// Every part of the address after the ? is optional, and the ones that are given all have to match:
+//   name    part of a card's name, any capitals ("grenin" finds every Greninja)
+//   tier    common, uncommon, rare, ultra or legendary
+//   rarity  the exact rarity from TCGdex, like "Rare Holo" (the list of them is at /catalog/filters)
+//   set     a set's id, like "base1"
+//   sort    name (the default), rarity (highest first) or set
+//   page    1 (the default), 2, 3 ... one batch of 60 cards each
+// Example: /catalog/cards?name=greninja&tier=legendary&sort=rarity
+//
+// Success: 200 and { total: 134, page: 1, pageSize: 60,
+//                    cards: [{ id, name, localId, rarity, tier, image, setId }, ...] }
+//   total is how many cards match in all, not only the ones in this batch.
+// Errors: 400 (a value that makes no sense, like tier=banana) or 500
+app.get("/catalog/cards", (req, res) => {
+  // Read what was sent. Anything that is not text counts as "not given".
+  let name = typeof req.query.name === "string" ? req.query.name.trim() : "";
+  let tier = typeof req.query.tier === "string" ? req.query.tier : "";
+  let rarity = typeof req.query.rarity === "string" ? req.query.rarity : "";
+  let setId = typeof req.query.set === "string" ? req.query.set : "";
+  let sort = typeof req.query.sort === "string" ? req.query.sort : "name";
+  let page = req.query.page === undefined ? 1 : Number(req.query.page);
+
+  // Check it. A value that makes no sense gets a 400, not a guess.
+  if (name.length > 100) {
+    return res.status(400).send("The name is too long");
+  }
+  if (tier !== "" && !tierOrder.includes(tier)) {
+    return res.status(400).send("Unknown rarity tier");
+  }
+  if (!searchSorts.hasOwnProperty(sort)) {
+    return res.status(400).send("Unknown sort");
+  }
+  if (!Number.isInteger(page) || page < 1) {
+    return res.status(400).send("Invalid page");
+  }
+
+  // Build the WHERE part of the query: one condition for each box that was filled in.
+  // The values are never put into the SQL text. They go in the list "values", and the text only
+  // says $1, $2 ... where each one belongs. That is what keeps the search safe.
+  let conditions = [];
+  let values = [];
+
+  if (name !== "") {
+    // In a LIKE search, % and _ are wildcards. Put a backslash in front of them (and of a backslash),
+    // so that a card search for "100%" looks for the real characters.
+    let escaped = name.replace(/[\\%_]/g, "\\$&");
+    values.push("%" + escaped + "%");           // the % on both ends means "anywhere in the name"
+    conditions.push("name ILIKE $" + values.length);    // ILIKE ignores capital letters
+  }
+  if (tier !== "") {
+    values.push(tier);
+    conditions.push("tier = $" + values.length);
+  }
+  if (rarity !== "") {
+    values.push(rarity);
+    conditions.push("rarity = $" + values.length);
+  }
+  if (setId !== "") {
+    values.push(setId);
+    conditions.push("set_id = $" + values.length);
+  }
+
+  let where = "";
+  if (conditions.length > 0) {
+    where = "WHERE " + conditions.join(" AND ");
+  }
+
+  // Two questions for the database: how many cards match in all, and the cards in this batch.
+  // Promise.all sends both at the same time and waits for both answers (like the /sets route does).
+  // The second question needs two more values: how many to take (LIMIT) and how many to skip (OFFSET).
+  let batchValues = values.concat([searchPageSize, (page - 1) * searchPageSize]);
+
+  Promise.all([
+    pool.query("SELECT COUNT(*) AS n FROM cards " + where, values),
+    pool.query(
+      `SELECT id, name, local_id, rarity, tier, image, set_id
+      FROM cards
+      ${where}
+      ORDER BY ${searchSorts[sort]}
+      LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+      batchValues
+    )
+  ])
+    .then((results) => {
+      let countResult = results[0];
+      let cardResult = results[1];
+
+      let cards = cardResult.rows.map((row) => {
+        // The table only keeps the start of the picture address. A size and file type are added.
+        // low is the smaller picture, which is enough for a grid of cards.
+        let image = null;
+        if (row.image) {
+          image = row.image + "/low.webp";
+        }
+
+        return {
+          id: row.id,
+          name: row.name,
+          localId: row.local_id,
+          rarity: row.rarity,
+          tier: row.tier,
+          image: image,
+          setId: row.set_id
+        };
+      });
+
+      res.json({
+        total: Number(countResult.rows[0].n),
+        page: page,
+        pageSize: searchPageSize,
+        cards: cards
+      });
+    })
+    .catch((error) => {
+      console.log(error);
+      res.status(500).send("Could not search the cards");
+    });
+});
+
+
+// GET /catalog/filters
+// What the search boxes on the marketplace page can offer: every rarity that exists in the cards table
+// (with its tier and how many cards have it) and every set that has cards (with how many).
+// The page fills its dropdowns from this. It gets the sets' names from /sets, using the ids here.
+// Success: 200 and { rarities: [{ rarity: "Rare Holo", tier: "rare", count: 120 }, ...],
+//                    sets: [{ id: "base1", count: 102 }, ...] }
+app.get("/catalog/filters", (req, res) => {
+  Promise.all([
+    pool.query(
+      `SELECT rarity, tier, COUNT(*) AS n
+      FROM cards
+      WHERE rarity IS NOT NULL
+      GROUP BY rarity, tier
+      ORDER BY rarity`
+    ),
+    pool.query(
+      `SELECT set_id, COUNT(*) AS n
+      FROM cards
+      GROUP BY set_id
+      ORDER BY set_id`
+    )
+  ])
+    .then((results) => {
+      let rarities = results[0].rows.map((row) => {
+        return { rarity: row.rarity, tier: row.tier, count: Number(row.n) };
+      });
+      let sets = results[1].rows.map((row) => {
+        return { id: row.set_id, count: Number(row.n) };
+      });
+
+      res.json({ rarities: rarities, sets: sets });
+    })
+    .catch((error) => {
+      console.log(error);
+      res.status(500).send("Could not load the search options");
+    });
+});
+
 
 
 app.listen(port, hostname, () => {
