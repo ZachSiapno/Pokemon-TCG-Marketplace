@@ -23,14 +23,7 @@
         <div id="followUnfollow"></div>
 
         <div id="error"></div>
-        <!-- The player's cards. profile.js shows this once the profile has loaded. -->
-        <div id="collection" hidden>
-            <h2>Collection</h2>
-            <p id="collectionCounts"></p>
-            <!-- profile.js puts up to 5 of the player's best cards here -->
-            <div id="collectionPreview"></div>
-            <a id="collectionLink">View the full collection</a>
-        </div>
+
         <div class="tabButtons">
             <button id="displayTab">Display</button>
             <button id="collectionTab">Collection</button>
@@ -42,8 +35,17 @@
                 Featured Cards Here
             </div>
 
+            <!--
+             The Collection tab. profile.js fills this in with the player's card count, their best 5 cards
+             and a link to the full collection page. (Each id on a page has to be used only once, so this
+             replaces the old "Collection Here" box that had the same id as the collection section.)
+            -->
             <div id="collection" style="display: none;">
-                Collection Here
+                <h2>Collection</h2>
+                <p id="collectionCounts">Loading...</p>
+                <!-- profile.js puts up to 5 of the player's best cards here -->
+                <div id="collectionPreview"></div>
+                <a id="collectionLink" hidden>View the full collection</a>
             </div>
 
             <div id="trades" style="display: none;">

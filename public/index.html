@@ -42,6 +42,7 @@
                 <textarea
                     id="content"
                     placeholder="What's on your mind?"
+                    maxlength="500"
                 ></textarea>
 
                 <div id="tradeFields" style="display:none;">
@@ -50,12 +51,14 @@
                         type="text"
                         id="tradeOffer"
                         placeholder="Cards you're offering"
+                        maxlength="200"
                     >
 
                     <input
                         type="text"
                         id="tradeWant"
                         placeholder="Cards you're looking for"
+                        maxlength="200"
                     >
                 </div>
 
@@ -64,6 +67,9 @@
                 </button>
 
             </form>
+
+            <!-- index.js writes here when a post could not be saved (for example, you are not logged in) -->
+            <p id="postNote"></p>
 
             <div id="posts"></div>
 
