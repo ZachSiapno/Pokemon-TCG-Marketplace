@@ -24,6 +24,18 @@
 
         <div id="error"></div>
 
+        <!--
+         A preview of the player's collection: how many cards they own, their best 5 cards (highest rarity
+         first) and a button to the full collection page. profile.js shows this once the cards have loaded.
+        -->
+        <div id="collection" hidden>
+            <h2>Best cards</h2>
+            <p id="collectionCounts"></p>
+            <!-- profile.js puts up to 5 of the player's best cards here -->
+            <div id="collectionPreview"></div>
+            <a id="collectionLink" class="view-button" hidden>View full collection</a>
+        </div>
+
         <div class="tabButtons">
             <button id="displayTab">Display</button>
             <button id="collectionTab">Collection</button>
@@ -33,19 +45,6 @@
         <main>
             <div id="display">
                 Featured Cards Here
-            </div>
-
-            <!--
-             The Collection tab. profile.js fills this in with the player's card count, their best 5 cards
-             and a link to the full collection page. (Each id on a page has to be used only once, so this
-             replaces the old "Collection Here" box that had the same id as the collection section.)
-            -->
-            <div id="collection" style="display: none;">
-                <h2>Collection</h2>
-                <p id="collectionCounts">Loading...</p>
-                <!-- profile.js puts up to 5 of the player's best cards here -->
-                <div id="collectionPreview"></div>
-                <a id="collectionLink" hidden>View the full collection</a>
             </div>
 
             <div id="trades" style="display: none;">

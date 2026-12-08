@@ -468,7 +468,9 @@ app.get("/cards/:id", (req, res) => {
 
 app.get("/profile/:username", async (req, res) => {
   const user = req.params.username;
-  const viewerId = Number(req.query.viewerId);
+  // Who is looking at this profile? This comes from the login cookie (null if nobody is logged in).
+  // It used to come from the address (?viewerId=3), which anyone could change to be someone else.
+  const viewerId = getUserId(req.cookies.token);
 
   try {
     const userData = await pool.query(
@@ -526,7 +528,9 @@ app.get("/profile/:username", async (req, res) => {
       username: username,
       followerCount: followerCount,
       followingCount: followingCount,
-      isFollowing: isFollowing
+      isFollowing: isFollowing,
+      loggedIn: viewerId !== null,     // profile.js only shows a Follow button to logged in visitors
+      isMe: viewerId === id            // ... and never on their own profile
     });
 
   } catch (err) {
@@ -846,8 +850,26 @@ app.get("/users/:username/collection", (req, res) => {
 
 
 
-app.post("/follow", async (req, res) => {
-  const { follower_id, following_id } = req.body;
+/*
+  FOLLOWING
+*/
+
+// POST /follow
+// The logged in user follows another user. Body: { following_id: 3 }
+// authMiddleware makes sure the user is logged in and puts their id in req.userId.
+// Who is doing the following ALWAYS comes from the login cookie (req.userId), never from the body.
+// (It used to come from the body, so anyone could make any user follow anyone.)
+// Success: 200. Errors: 400 (bad id, yourself, no such user), 403 (not logged in), 500
+app.post("/follow", authMiddleware, async (req, res) => {
+  const followingId = req.body ? req.body.following_id : undefined;
+
+  // has to be a whole number
+  if (!Number.isInteger(followingId)) {
+    return res.status(400).send("Invalid user");
+  }
+  if (followingId === req.userId) {
+    return res.status(400).send("You cannot follow yourself");
+  }
 
   try {
     await pool.query(
@@ -855,10 +877,14 @@ app.post("/follow", async (req, res) => {
       VALUES ($1, $2)
       ON CONFLICT DO NOTHING
       `,
-      [follower_id, following_id]
+      [req.userId, followingId]
     );
     res.sendStatus(200);
   } catch (err) {
+    // 23503 is the database saying "that id is not in the users table"
+    if (err.code === "23503") {
+      return res.status(400).send("That user does not exist");
+    }
     console.log(err);
     res.sendStatus(500);
   }
@@ -866,8 +892,15 @@ app.post("/follow", async (req, res) => {
 
 
 
-app.post("/unfollow", async (req, res) => {
-  const { follower_id, following_id } = req.body;
+// POST /unfollow
+// The logged in user stops following another user. Body: { following_id: 3 }
+// Same rules as /follow: the user comes from the login cookie.
+app.post("/unfollow", authMiddleware, async (req, res) => {
+  const followingId = req.body ? req.body.following_id : undefined;
+
+  if (!Number.isInteger(followingId)) {
+    return res.status(400).send("Invalid user");
+  }
 
   try {
     await pool.query(
@@ -875,7 +908,7 @@ app.post("/unfollow", async (req, res) => {
       WHERE follower_id=$1
       AND following_id=$2
       `,
-      [follower_id, following_id]
+      [req.userId, followingId]
     );
     res.sendStatus(200);
   } catch (err) {
@@ -886,6 +919,44 @@ app.post("/unfollow", async (req, res) => {
 
 
 
+/*
+  POSTS AND TRADE POSTS
+*/
+
+// The longest a post's text may be. The same numbers are in index.html (maxlength) so the page stops typing first.
+let maxPostLength = 500;
+let maxTradeLength = 200;
+
+// Cleans up text sent by the browser.
+// Gives back the text with the spaces at both ends removed, or null if it is not text,
+// is empty (when "required" is true), or is longer than maxLength.
+// If a value is not "required" and was left out, the answer is empty text ("").
+function cleanText(value, maxLength, required) {
+  // an optional value that was left out counts as empty text
+  if ((value === undefined || value === null) && !required) {
+    return "";
+  }
+
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  let text = value.trim();
+
+  if (text.length > maxLength) {
+    return null;
+  }
+  if (required && text.length === 0) {
+    return null;
+  }
+
+  return text;
+}
+
+
+// GET /posts
+// The 20 newest posts (normal posts and trade posts together). Anyone can read them.
+// Success: 200 and [{ id, username, content, post_type, trade_offer, trade_want, created_at }, ...]
 app.get("/posts", async (req, res) => {
   try {
     const data = await pool.query(
@@ -916,63 +987,106 @@ app.get("/posts", async (req, res) => {
 
 
 
-app.post("/trade-posts", async (req, res) => {
-    const {
-        userId,
-        content,
-        tradeOffer,
-        tradeWant
-    } = req.body;
+// POST /posts
+// Make a normal post. Body: { content: "Hello" }
+// The poster is the logged in user (req.userId from authMiddleware), never an id sent in the body.
+// Success: 201 and { id }. Errors: 400 (empty or too long), 403 (not logged in), 500
+// (This route did not exist before, so the "Normal Post" choice on the home page got a 404.)
+app.post("/posts", authMiddleware, async (req, res) => {
+  const content = cleanText(req.body ? req.body.content : undefined, maxPostLength, true);
 
-    await pool.query(
-        `
-        INSERT INTO posts
-        (
-            user_id,
-            post_type,
-            content,
-            trade_offer,
-            trade_want
-        )
-        VALUES
-        (
-            $1,
-            'trade',
-            $2,
-            $3,
-            $4
-        )
-        `,
-        [
-            userId,
-            content,
-            tradeOffer,
-            tradeWant
-        ]
+  if (content === null) {
+    return res.status(400).send("Write something first (up to " + maxPostLength + " characters)");
+  }
+
+  try {
+    const result = await pool.query(
+      `INSERT INTO posts (user_id, post_type, content)
+      VALUES ($1, 'post', $2)
+      RETURNING id`,
+      [req.userId, content]
     );
 
-    res.sendStatus(201);
+    res.status(201).json({ id: result.rows[0].id });
+  } catch (err) {
+    console.log(err);
+    res.status(500).send("Could not save the post");
+  }
 });
 
 
 
-app.get("/users/:username/trades", async (req, res) => {
-    const { username } = req.params;
+// POST /trade-posts
+// Make a trade post. Body: { content: "Anyone?", tradeOffer: "Charizard", tradeWant: "Pikachu" }
+// Like /posts, the poster is the logged in user. (It used to be a userId in the body,
+// which meant anyone, even someone not logged in, could post as any user.)
+// The offer and the want are optional text (up to maxTradeLength characters each).
+// Success: 201 and { id }. Errors: 400 (bad text), 403 (not logged in), 500
+app.post("/trade-posts", authMiddleware, async (req, res) => {
+  const body = req.body || {};
 
+  const content = cleanText(body.content, maxPostLength, true);
+  const tradeOffer = cleanText(body.tradeOffer, maxTradeLength, false);
+  const tradeWant = cleanText(body.tradeWant, maxTradeLength, false);
+
+  if (content === null) {
+    return res.status(400).send("Write something first (up to " + maxPostLength + " characters)");
+  }
+  if (tradeOffer === null || tradeWant === null) {
+    return res.status(400).send("The offer and the want can each be up to " + maxTradeLength + " characters");
+  }
+
+  try {
     const result = await pool.query(
-        `
-        SELECT p.*
-        FROM posts p
-        JOIN users u
-            ON p.user_id = u.id
-        WHERE u.username = $1
-        AND p.post_type = 'trade'
-        ORDER BY p.created_at DESC
-        `,
-        [username]
+      `
+      INSERT INTO posts
+      (
+        user_id,
+        post_type,
+        content,
+        trade_offer,
+        trade_want
+      )
+      VALUES ($1, 'trade', $2, $3, $4)
+      RETURNING id
+      `,
+      [req.userId, content, tradeOffer, tradeWant]
+    );
+
+    res.status(201).json({ id: result.rows[0].id });
+  } catch (err) {
+    console.log(err);
+    res.status(500).send("Could not save the trade post");
+  }
+});
+
+
+
+// GET /users/:username/trades
+// The trade posts of one player, newest first. Anyone can read them.
+// Success: 200 and a list of posts (an empty list if there are none or there is no such player).
+app.get("/users/:username/trades", async (req, res) => {
+  const { username } = req.params;
+
+  try {
+    const result = await pool.query(
+      `
+      SELECT p.*
+      FROM posts p
+      JOIN users u
+          ON p.user_id = u.id
+      WHERE u.username = $1
+      AND p.post_type = 'trade'
+      ORDER BY p.created_at DESC
+      `,
+      [username]
     );
 
     res.json(result.rows);
+  } catch (err) {
+    console.log(err);
+    res.status(500).send("Could not load the trades");
+  }
 });
 
 

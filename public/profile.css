@@ -1,8 +1,8 @@
 /*
     profile.css
 
-    Styling for the collection part of profile.html: the card count, a row of the player's best cards,
-    and the link to the full collection. The rarity colors are the same as on the pack opening screen.
+    Styling for the best cards part of profile.html: the card count, a row of the player's best cards,
+    and the button to the full collection. The rarity colors are the same as on the pack opening screen.
 */
 
 #collection {
@@ -58,3 +58,18 @@
 .preview-card[data-tier="rare"]      { --tier-color: #3b8bff; }
 .preview-card[data-tier="ultra"]     { --tier-color: #a35cff; }
 .preview-card[data-tier="legendary"] { --tier-color: #ffc933; }
+
+/* A link that looks like the buttons on the rest of the site (the "View full collection" button) */
+.view-button {
+    display: inline-block;
+    padding: 10px 18px;
+    background: var(--blue);
+    color: #ffffff;
+    border-radius: 10px;
+    font-weight: 600;
+}
+
+.view-button:hover {
+    background: var(--light-blue);
+    text-decoration: none;
+}
