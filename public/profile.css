@@ -1,12 +1,14 @@
 /*
     profile.css
 
-    Styling for the best cards part of profile.html: the card count, a row of the player's best cards,
-    and the button to the full collection. The rarity colors are the same as on the pack opening screen.
+    Styling for profile.html: the selected tab, the best cards (Collection tab) and the pack history
+    (Pack history tab). The rarity colors are the same as on the pack opening screen.
 */
 
-#collection {
-    margin: 24px 0;
+/* The tab button that is open right now */
+.tabButtons button.active {
+    font-weight: bold;
+    text-decoration: underline;
 }
 
 /* The row of up to 5 best cards */
@@ -72,4 +74,34 @@
 .view-button:hover {
     background: var(--light-blue);
     text-decoration: none;
+}
+
+
+/* ---------- the pack history (Pack history tab) ---------- */
+
+/* One opened pack: a heading, the date, and a row of its cards */
+.pack-entry {
+    padding: 14px 0;
+    border-top: 1px solid #e3e8f0;
+}
+
+.pack-entry:first-child {
+    border-top: none;
+    padding-top: 0;
+}
+
+.pack-entry h3 {
+    margin: 0 0 4px;
+}
+
+.pack-cards {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 10px;
+}
+
+/* The cards in the history are smaller than the best cards */
+.pack-cards .preview-card {
+    width: 84px;
 }

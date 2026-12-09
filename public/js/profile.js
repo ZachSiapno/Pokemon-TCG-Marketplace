@@ -100,30 +100,37 @@ const displayTab = document.getElementById("displayTab");
 const collectionTab = document.getElementById("collectionTab");
 const tradesTab = document.getElementById("tradesTab");
 
+// The three boxes (panels) that the tabs switch between
 const display = document.getElementById("display");
-
+const collection = document.getElementById("collection");
 const trades = document.getElementById("trades");
 const tradePostsContainer = document.getElementById("tradePosts");
 
-// Hides the tabs, then shows the one that was picked
-function showTab(selectedTab) {
+// Hides all three panels, then shows the one that was picked.
+// The picked tab's button also gets the "active" class, so it looks selected.
+function showTab(selectedPanel, selectedButton) {
     display.style.display = "none";
+    collection.style.display = "none";
     trades.style.display = "none";
+    selectedPanel.style.display = "block";
 
-    selectedTab.style.display = "block";
+    displayTab.classList.remove("active");
+    collectionTab.classList.remove("active");
+    tradesTab.classList.remove("active");
+    selectedButton.classList.add("active");
 }
 
 displayTab.addEventListener("click", () => {
-    showTab(display);
+    showTab(display, displayTab);
 });
 
-// The collection has its own page, so this tab goes there (the same place as the button in the preview)
+// The best cards are already loaded (showCollection runs when the page loads), so this only shows them again
 collectionTab.addEventListener("click", () => {
-    window.location.href = collectionAddress;
+    showTab(collection, collectionTab);
 });
 
 tradesTab.addEventListener("click", async () => {
-    showTab(trades);
+    showTab(trades, tradesTab);
 
     if (!username) {
         return;
@@ -200,7 +207,6 @@ function makeTradePost(post) {
 // Called from the success part of the profile request above.
 // "isMe" is true when this is the logged in visitor's own profile.
 function showCollection(username, isMe) {
-    const collectionDiv = document.getElementById("collection");
     const collectionCounts = document.getElementById("collectionCounts");
     const collectionPreview = document.getElementById("collectionPreview");
     const collectionLink = document.getElementById("collectionLink");
@@ -212,14 +218,11 @@ function showCollection(username, isMe) {
     .then(async (response) => {
         // The rest of the profile still works if this fails
         if (!response.ok) {
-            collectionDiv.hidden = false;
             collectionCounts.textContent = "Could not load the collection.";
             return;
         }
 
         const data = await response.json();
-
-        collectionDiv.hidden = false;
 
         // A player with no cards has nothing to preview
         if (data.cards.length === 0) {
@@ -281,7 +284,141 @@ function showCollection(username, isMe) {
     })
     .catch((error) => {
         console.log(error);
-        collectionDiv.hidden = false;
         collectionCounts.textContent = "Could not load the collection.";
     });
+}
+
+
+// ---------- the pack history ("Pack history" tab) ----------
+
+// Shows the packs this player opened, newest first. For each pack: what kind, which set, when it was
+// opened, and the cards that came out of it (each one links to the card's page, with its rarity color).
+// Only the 20 newest are sent by the server.
+function loadPackHistory() {
+    const packHistory = document.getElementById("packHistory");
+
+    fetch(`/users/${encodeURIComponent(username)}/packs`)
+    .then(async (response) => {
+        if (!response.ok) {
+            packHistory.textContent = "Could not load the pack history.";
+            return;
+        }
+
+        const openings = await response.json();
+
+        packHistory.textContent = "";
+
+        if (openings.length === 0) {
+            packHistory.textContent = "No packs opened yet.";
+            return;
+        }
+
+        for (const opening of openings) {
+            packHistory.appendChild(makePackEntry(opening));
+        }
+
+        showSetNamesInHistory();
+    })
+    .catch((error) => {
+        console.log(error);
+        packHistory.textContent = "Could not load the pack history.";
+    });
+}
+
+// Makes the box for one opened pack and gives it back.
+function makePackEntry(opening) {
+    const entry = document.createElement("div");
+    entry.className = "pack-entry";
+
+    // "Standard pack: base1" (the id is swapped for the set's real name a moment later)
+    const heading = document.createElement("h3");
+    const typeName = opening.packType.charAt(0).toUpperCase() + opening.packType.slice(1);
+    const setName = document.createElement("span");
+    setName.className = "pack-set";
+    setName.dataset.setId = opening.setId;
+    setName.textContent = opening.setId;
+    heading.append(typeName + " pack: ", setName);
+    entry.appendChild(heading);
+
+    const when = document.createElement("small");
+    when.textContent = `${new Date(opening.createdAt).toLocaleString()} - ${opening.price} coins`;
+    entry.appendChild(when);
+
+    // the cards from this pack, left to right in the order they were in the pack
+    const row = document.createElement("div");
+    row.className = "pack-cards";
+    for (const card of opening.cards) {
+        row.appendChild(makePackCard(card));
+    }
+    entry.appendChild(row);
+
+    return entry;
+}
+
+// Makes one small card (a link to the card's page). The same look as the best cards in the collection tab.
+function makePackCard(card) {
+    const link = document.createElement("a");
+    link.className = "preview-card";
+    link.href = `/card/${encodeURIComponent(card.id)}`;
+    link.dataset.tier = card.tier;
+
+    // The name is shown instead of the picture if the card has none or it does not load
+    const nameBox = document.createElement("div");
+    nameBox.className = "preview-name";
+    nameBox.textContent = card.name;
+
+    if (card.image) {
+        const picture = document.createElement("img");
+        picture.src = card.image;
+        picture.alt = card.name;
+        picture.addEventListener("error", () => {
+            picture.replaceWith(nameBox);
+        });
+        link.appendChild(picture);
+    } else {
+        link.appendChild(nameBox);
+    }
+
+    return link;
+}
+
+// The history shows set ids (like "base1") first. This asks the server for the real set names
+// (GET /sets, the same one the marketplace uses) and swaps them in. If that fails (it needs TCGdex),
+// the ids just stay, and the history works fine either way.
+function showSetNamesInHistory() {
+    fetch("/sets")
+    .then(async (response) => {
+        if (!response.ok) {
+            return;
+        }
+        const sets = await response.json();
+
+        // A lookup table: nameOf["base1"] is "Base Set"
+        const nameOf = {};
+        for (const set of sets) {
+            nameOf[set.id] = set.name;
+        }
+
+        // Go through every set id in the history and replace it with the name, when there is one
+        for (const setName of document.querySelectorAll(".pack-set")) {
+            if (nameOf[setName.dataset.setId]) {
+                setName.textContent = nameOf[setName.dataset.setId];
+            }
+        }
+    })
+    .catch((error) => {
+        console.log(error);
+    });
+}
+
+
+// ---------- start ----------
+
+// The Collection tab is the one shown first (profile.html shows its box from the start),
+// so its button starts out selected. The pack history is loaded now too, so it is ready when its tab is clicked.
+collectionTab.classList.add("active");
+if (username) {
+    loadPackHistory();
+} else {
+    document.getElementById("packHistory").textContent = "Log in to see your pack history.";
 }

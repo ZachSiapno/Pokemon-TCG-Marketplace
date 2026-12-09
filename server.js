@@ -772,11 +772,7 @@ app.post("/packs/buy", authMiddleware, async (req, res) => {
   } catch (error) {
     // Something went wrong. Undo everything, so no coins are lost.
     console.log(error);
-    try {
-      await client.query("ROLLBACK");
-    } catch (rollbackError) {
-      console.log(rollbackError);
-    }
+    await client.query("ROLLBACK")
     res.status(500).send("Could not open the pack");
   } finally {
     // Give the connection back, whether it worked or not
@@ -791,7 +787,7 @@ app.post("/packs/buy", authMiddleware, async (req, res) => {
 // The page that shows a player's cards. The page is the same for everyone.
 // collection.js reads the player's name from the address and asks the data route below for their cards.
 //   /collection             your own cards (collection.js asks /me who you are)
-//   /collection/Zach        the cards of the player named ZachSiapno, which anyone can look at
+//   /collection/ZachSiapno        the cards of the player named ZachSiapno, which anyone can look at
 app.get("/collection", (req, res) => {
   res.sendFile(__dirname + "/public/collection.html");
 });
@@ -807,11 +803,7 @@ app.get("/collection/:username", (req, res) => {
 //
 // A player who owns 3 copies of a card still gets ONE entry for it, with "copies": 3.
 // The database stores one row per copy (user_cards), so COUNT(*) with GROUP BY adds the copies up.
-//
-// Success would give back a 200 status code and give the following result:
-//  { username: "ZachSiapno", total: 25, unique: 21, cards: [{ id, name, localId, rarity, tier, image, setId, copies }, ...] }
-//   total represents every copy of a card added up, unique represents how many different cards.
-// Failure: 404 "User not found", or 500 "Could not load the collection"
+// total represents every copy of a card added up, unique represents how many different cards.
 app.get("/users/:username/collection", (req, res) => {
   pool.query("SELECT id, username FROM users WHERE username = $1", [req.params.username])
     .then((userResult) => {
@@ -875,7 +867,6 @@ app.get("/users/:username/collection", (req, res) => {
 // authMiddleware makes sure the user is logged in and puts their id in req.userId.
 // Who is doing the following ALWAYS comes from the login cookie (req.userId), never from the body.
 // (It used to come from the body, so anyone could make any user follow anyone.)
-// Success: 200. Errors: 400 (bad id, yourself, no such user), 403 (not logged in), 500
 app.post("/follow", authMiddleware, async (req, res) => {
   const followingId = req.body ? req.body.following_id : undefined;
 
@@ -1305,8 +1296,8 @@ app.get("/catalog/filters", (req, res) => {
 // price is in cents (Stripe counts money in cents): 199 means $1.99.
 let coinPacks = {
   small:  { coins: 200,  price: 199 },
-  medium: { coins: 600,  price: 499 },
-  large:  { coins: 1500, price: 999 }
+  medium: { coins: 600,  price: 599 },
+  large:  { coins: 1500, price: 1999 }
 };
 
 // Where Stripe sends the player back to. On a real website, put "siteUrl" in env.json
@@ -1322,7 +1313,6 @@ app.get("/coins", (req, res) => {
 
 
 // GET /coins/options
-// The coin packs for sale: { packs: { small: { coins: 200, price: 199 }, ... } }
 app.get("/coins/options", (req, res) => {
   res.json({ packs: coinPacks });
 });
@@ -1389,8 +1379,7 @@ app.post("/coins/checkout", authMiddleware, (req, res) => {
         }
       }
     ],
-    // Remember WHO is buying WHAT. Stripe hands this back to us in the webhook message.
-    // The user id comes from the login cookie (req.userId), never from the request body.
+    // This portion is to help remember WHO is buying WHAT. Stripe hands this back to us in the webhook message.
     metadata: { userId: String(req.userId), packId: packId },
     success_url: siteUrl + "/coins?status=success",
     cancel_url: siteUrl + "/coins?status=cancelled"
@@ -1477,11 +1466,7 @@ app.post("/stripe/webhook", express.raw({ type: "application/json" }), async (re
     res.json({ received: true });
   } catch (error) {
     console.log(error);
-    try {
-      await client.query("ROLLBACK");
-    } catch (rollbackError) {
-      console.log(rollbackError);
-    }
+    await client.query("ROLLBACK");
     res.status(500).send("Could not save the purchase");
   } finally {
     client.release();
