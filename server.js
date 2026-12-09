@@ -767,6 +767,22 @@ app.post("/packs/buy", authMiddleware, async (req, res) => {
       });
     }
 
+    // Below code saves a record of this pack opening, for the pack history on the player's profile.
+    // It is part of the same transaction, so there is never a history entry without its cards
+    // (or the other way around).
+    let opening = await client.query(
+      `INSERT INTO pack_openings (user_id, set_id, pack_type, price)
+      VALUES ($1, $2, $3, $4)
+      RETURNING id`,
+      [req.userId, setId, packType, pack.price]
+    );
+    for (let position = 0; position < cards.length; position++) {
+      await client.query(
+        "INSERT INTO pack_opening_cards (opening_id, card_id, position) VALUES ($1, $2, $3)",
+        [opening.rows[0].id, cards[position].id, position]
+      );
+    }
+
     await client.query("COMMIT");
     res.json({ cards: cards, coins: spent.rows[0].coins });
   } catch (error) {
@@ -1472,6 +1488,79 @@ app.post("/stripe/webhook", express.raw({ type: "application/json" }), async (re
     client.release();
   }
 });
+
+
+// GET /users/:username/packs
+// A player's pack history: their 20 most recent pack openings, newest first, with the cards from each.
+// Public (like the collection): anyone can see which packs a player opened.
+// Success: 200 and [{ id, setId, packType, price, createdAt,
+//                     cards: [{ id, name, localId, rarity, tier, image }, ...] }, ...]
+// Errors: 404 (no such player), 500
+app.get("/users/:username/packs", (req, res) => {
+  pool.query("SELECT id FROM users WHERE username = $1", [req.params.username])
+    .then((userResult) => {
+      if (userResult.rows.length === 0) {
+        res.status(404).send("User not found");
+        return;
+      }
+
+      // The inner SELECT picks this player's 20 newest openings. Then each opening is joined with its
+      // cards. The rows come back newest opening first, and the cards of one opening in pack order.
+      return pool.query(
+        `SELECT po.id AS opening_id, po.set_id, po.pack_type, po.price, po.created_at,
+          c.id, c.name, c.local_id, c.rarity, c.tier, c.image
+        FROM (
+          SELECT * FROM pack_openings WHERE user_id = $1 ORDER BY id DESC LIMIT 20
+        ) po
+        JOIN pack_opening_cards pc ON pc.opening_id = po.id
+        JOIN cards c ON c.id = pc.card_id
+        ORDER BY po.id DESC, pc.position`,
+        [userResult.rows[0].id]
+      ).then((result) => {
+        // Every row is ONE card. Rows of the same opening are next to each other,
+        // so start a new opening whenever the opening id changes.
+        let openings = [];
+        let current = null;
+
+        for (let row of result.rows) {
+          if (current === null || current.id !== row.opening_id) {
+            current = {
+              id: row.opening_id,
+              setId: row.set_id,
+              packType: row.pack_type,
+              price: row.price,
+              createdAt: row.created_at,
+              cards: []
+            };
+            openings.push(current);
+          }
+
+          // row.image is only the start of the address. Add the quality and file type.
+          let image = null;
+          if (row.image) {
+            image = row.image + "/low.webp";
+          }
+
+          current.cards.push({
+            id: row.id,
+            name: row.name,
+            localId: row.local_id,
+            rarity: row.rarity,
+            tier: row.tier,
+            image: image
+          });
+        }
+
+        res.json(openings);
+      });
+    })
+    .catch((error) => {
+      console.log(error);
+      res.status(500).send("Could not load the pack history");
+    });
+});
+
+
 
 app.listen(port, hostname, () => {
   console.log(`http://${hostname}:${port}`);
