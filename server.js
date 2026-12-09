@@ -7,12 +7,28 @@ let cookieParser = require("cookie-parser");
 let argon2 = require("argon2");
 let crypto = require("crypto");
 
+/* Stripe (buying coins). The secret key comes from env.json, never from the code itself. */
+let stripe = null;
+if (env.stripeSecretKey) {
+  stripe = require("stripe")(env.stripeSecretKey);
+} else {
+  // Without a key the rest of the site still works; only buying coins is turned off.
+  console.log("No stripeSecretKey in env.json, so buying coins is turned off");
+}
+
 let hostname = "localhost";
 let port = 3000;
 let app = express();
 
 //app.use(express.urlencoded({ extended: true }));
-app.use(express.json());
+// Parse JSON bodies, EXCEPT for the Stripe webhook (it needs the raw, unparsed body to check its signature)
+app.use((req, res, next) => {
+  if (req.path === "/stripe/webhook") {
+    next();
+  } else {
+    express.json()(req, res, next);
+  }
+});
 app.use(cookieParser());   // lets us read cookies with req.cookies
 
 app.use(express.static("public"));
@@ -988,10 +1004,9 @@ app.get("/posts", async (req, res) => {
 
 
 // POST /posts
-// Make a normal post. Body: { content: "Hello" }
+// Make a normal post.
 // The poster is the logged in user (req.userId from authMiddleware), never an id sent in the body.
 // Success: 201 and { id }. Errors: 400 (empty or too long), 403 (not logged in), 500
-// (This route did not exist before, so the "Normal Post" choice on the home page got a 404.)
 app.post("/posts", authMiddleware, async (req, res) => {
   const content = cleanText(req.body ? req.body.content : undefined, maxPostLength, true);
 
@@ -1021,7 +1036,6 @@ app.post("/posts", authMiddleware, async (req, res) => {
 // Like /posts, the poster is the logged in user. (It used to be a userId in the body,
 // which meant anyone, even someone not logged in, could post as any user.)
 // The offer and the want are optional text (up to maxTradeLength characters each).
-// Success: 201 and { id }. Errors: 400 (bad text), 403 (not logged in), 500
 app.post("/trade-posts", authMiddleware, async (req, res) => {
   const body = req.body || {};
 
@@ -1272,7 +1286,207 @@ app.get("/catalog/filters", (req, res) => {
     });
 });
 
+/*
+  BUYING COINS WITH STRIPE (test mode)
 
+  The steps, from the player's side:
+    1. The player clicks "Buy" on the /coins page.            -> POST /coins/checkout
+    2. Our server asks Stripe for a checkout page and sends the player there.
+    3. The player pays on Stripe's page (test card 4242 4242 4242 4242).
+    4. Stripe sends US a message (a "webhook") saying the payment worked.   -> POST /stripe/webhook
+    5. Our server adds the coins.
+    6. Stripe sends the player back to /coins?status=success.
+
+  The coins are added ONLY in step 5, because only the webhook message proves the money arrived.
+*/
+
+// The coin packs for sale. The PRICES LIVE HERE, on the server. The browser only sends which pack
+// it wants, never a price, so nobody can change the price by editing the page.
+// price is in cents (Stripe counts money in cents): 199 means $1.99.
+let coinPacks = {
+  small:  { coins: 200,  price: 199 },
+  medium: { coins: 600,  price: 499 },
+  large:  { coins: 1500, price: 999 }
+};
+
+// Where Stripe sends the player back to. On a real website, put "siteUrl" in env.json
+// (for example "https://our-app.onrender.com"). On your own computer it is localhost.
+let siteUrl = env.siteUrl || `http://${hostname}:${port}`;
+
+
+// GET /coins
+// The page where coins are bought. The page gets its data from /coins/options, /coins/history and /me.
+app.get("/coins", (req, res) => {
+  res.sendFile(__dirname + "/public/coins.html");
+});
+
+
+// GET /coins/options
+// The coin packs for sale: { packs: { small: { coins: 200, price: 199 }, ... } }
+app.get("/coins/options", (req, res) => {
+  res.json({ packs: coinPacks });
+});
+
+
+// GET /coins/history
+// The logged in player's last 10 coin purchases, newest first.
+// Success: 200 and [{ id, coins, amountCents, createdAt }, ...]   Errors: 403 (not logged in), 500
+app.get("/coins/history", authMiddleware, (req, res) => {
+  pool.query(
+    `SELECT id, coins, amount_cents, created_at
+    FROM coin_purchases
+    WHERE user_id = $1
+    ORDER BY id DESC
+    LIMIT 10`,
+    [req.userId]
+  )
+    .then((result) => {
+      let purchases = [];
+      for (let row of result.rows) {
+        purchases.push({
+          id: row.id,
+          coins: row.coins,
+          amountCents: row.amount_cents,
+          createdAt: row.created_at
+        });
+      }
+      res.json(purchases);
+    })
+    .catch((error) => {
+      console.log(error);
+      res.status(500).send("Could not load your purchases");
+    });
+});
+
+
+// POST /coins/checkout
+// Start a purchase. Body: { packId: "small" }
+// Success: 200 and { url: "https://checkout.stripe.com/..." }. The page sends the player to that address.
+// Errors: 400 (not one of our packs), 403 (not logged in), 500 (Stripe is not set up or did not answer)
+app.post("/coins/checkout", authMiddleware, (req, res) => {
+  if (stripe === null) {
+    return res.status(500).send("Buying coins is not set up on this server");
+  }
+
+  let { packId } = req.body || {};
+
+  // The pack has to be one of OUR packs. (hasOwnProperty stops names like "constructor".)
+  if (typeof packId !== "string" || !coinPacks.hasOwnProperty(packId)) {
+    return res.status(400).send("Invalid coin pack");
+  }
+  let pack = coinPacks[packId];
+
+  // Ask Stripe to make a checkout page for exactly this pack.
+  stripe.checkout.sessions.create({
+    mode: "payment",   // one payment (not a subscription)
+    line_items: [
+      {
+        quantity: 1,
+        price_data: {
+          currency: "usd",
+          unit_amount: pack.price,
+          product_data: { name: pack.coins + " coins" }
+        }
+      }
+    ],
+    // Remember WHO is buying WHAT. Stripe hands this back to us in the webhook message.
+    // The user id comes from the login cookie (req.userId), never from the request body.
+    metadata: { userId: String(req.userId), packId: packId },
+    success_url: siteUrl + "/coins?status=success",
+    cancel_url: siteUrl + "/coins?status=cancelled"
+  })
+    .then((session) => {
+      res.json({ url: session.url });
+    })
+    .catch((error) => {
+      console.log(error.message);
+      res.status(500).send("Could not start the payment");
+    });
+});
+
+
+// POST /stripe/webhook
+// Stripe calls this route by itself after a payment. A player never visits it.
+// There is no login here (Stripe has no cookie). The SIGNATURE is what proves the message is real.
+// express.raw gives us the body as the exact original bytes, which the signature check needs.
+// (That is also why express.json() is skipped for this one address at the top of server.js.)
+//
+// We answer 200 when we are done with a message, so Stripe stops sending it.
+// We answer 400 for a fake or damaged message, and 500 if our database failed
+// (Stripe tries again later after a 500, which is what we want).
+app.post("/stripe/webhook", express.raw({ type: "application/json" }), async (req, res) => {
+  if (stripe === null || !env.stripeWebhookSecret) {
+    return res.status(500).send("Webhooks are not set up on this server");
+  }
+
+  // Check the signature. This throws an error if the message was not really sent by Stripe.
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(
+      req.body,
+      req.headers["stripe-signature"],
+      env.stripeWebhookSecret
+    );
+  } catch (error) {
+    console.log("Bad webhook signature:", error.message);
+    return res.status(400).send("Bad signature");
+  }
+
+  // Stripe sends many kinds of events. We only care that a checkout was completed.
+  if (event.type !== "checkout.session.completed") {
+    return res.json({ received: true });
+  }
+
+  let session = event.data.object;
+  let userId = Number(session.metadata && session.metadata.userId);
+  let pack = null;
+  if (session.metadata && coinPacks.hasOwnProperty(session.metadata.packId)) {
+    pack = coinPacks[session.metadata.packId];
+  }
+
+  // Only pay out for a finished payment that matches one of OUR packs and its price.
+  // The coin amount comes from OUR list, not from anything in the message.
+  if (session.payment_status !== "paid" || !Number.isInteger(userId) || pack === null ||
+      session.amount_total !== pack.price) {
+    console.log("Ignored a checkout we could not match:", session.id);
+    return res.json({ received: true });
+  }
+
+  let client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    // Save the purchase. If this session id was already saved (Stripe sent the message twice),
+    // ON CONFLICT DO NOTHING saves nothing and RETURNING gives back no row.
+    let saved = await client.query(
+      `INSERT INTO coin_purchases (user_id, stripe_session_id, coins, amount_cents)
+      VALUES ($1, $2, $3, $4)
+      ON CONFLICT (stripe_session_id) DO NOTHING
+      RETURNING id`,
+      [userId, session.id, pack.coins, pack.price]
+    );
+
+    // Add the coins only the FIRST time. Saving the purchase and adding the coins
+    // are in one transaction, so we can never do one without the other.
+    if (saved.rows.length > 0) {
+      await client.query("UPDATE users SET coins = coins + $1 WHERE id = $2", [pack.coins, userId]);
+      console.log("Added " + pack.coins + " coins to user " + userId);
+    }
+
+    await client.query("COMMIT");
+    res.json({ received: true });
+  } catch (error) {
+    console.log(error);
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackError) {
+      console.log(rollbackError);
+    }
+    res.status(500).send("Could not save the purchase");
+  } finally {
+    client.release();
+  }
+});
 
 app.listen(port, hostname, () => {
   console.log(`http://${hostname}:${port}`);

@@ -1,0 +1,48 @@
+<!--
+ coins.html: the page where players buy coins with Stripe (test mode).
+ Clicking "Buy" sends you to Stripe's own payment page. When you finish, Stripe sends you back here
+ with ?status=success (or ?status=cancelled if you backed out).
+
+ coins.js does the work. coins.css makes it look right.
+ Page address: /coins   (server.js sends this file for that address)
+-->
+<!DOCTYPE html>
+<html>
+    <head>
+        <title>Buy Coins</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <link rel="stylesheet" href="/coins.css">
+    </head>
+
+    <body>
+        <div class="topbar">
+            <a href="/">Home</a>
+            <a href="/market.html">Marketplace</a>
+            <a href="/packs">Packs</a>
+            <span id="coinBox">Coins: <strong id="coins">...</strong></span>
+        </div>
+
+        <h1>Buy Coins</h1>
+
+        <!-- coins.js writes here: the payment result, or an error in red -->
+        <p id="message"></p>
+
+        <!-- shown only when nobody is logged in -->
+        <p id="loginNote" hidden>You need to <a href="/login.html">log in</a> to buy coins.</p>
+
+        <!-- This is a class project, so no real money is used. -->
+        <div class="testNote">
+            <strong>Test mode:</strong> no real money is charged. On Stripe's page, pay with the test card
+            <code>4242 4242 4242 4242</code>, any date in the future, any 3 digit security code and any ZIP code.
+        </div>
+
+        <!-- coins.js adds one box for each coin pack here -->
+        <div id="packs"></div>
+
+        <h2>Your purchases</h2>
+        <ul id="history"></ul>
+        <p id="noHistory" hidden>No purchases yet.</p>
+
+        <script src="/coins.js"></script>
+    </body>
+</html>

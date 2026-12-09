@@ -8,6 +8,7 @@
     "reset": "psql -U postgres -d pokemontcg -f resetAccounts.sql",
     "setupCards": "psql -U postgres -d pokemontcg -f cardsSetup.sql",
     "importCards": "node importCards.js",
+    "setupCoins": "psql -U postgres -d pokemontcg -f coinPurchasesSetup.sql",
     "setupInventory": "psql -U postgres -d pokemontcg -f inventorySetup.sql",
     "setupTiers": "psql -U postgres -d pokemontcg -f tiersSetup.sql"
   },
@@ -16,6 +17,7 @@
     "axios": "^1.21.0",
     "cookie-parser": "^1.4.7",
     "express": "^5.3.0",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "stripe": "^23.3.0"
   }
 }
