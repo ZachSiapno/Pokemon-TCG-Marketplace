@@ -26,10 +26,50 @@ let postForm = document.getElementById("postForm");
 let content = document.getElementById("content");
 
 let postType = document.getElementById("postType");
-let tradeOffer = document.getElementById("tradeOffer");
-let tradeWant = document.getElementById("tradeWant");
+let tradeOffer = document.getElementById("offerCard");
+let tradeWant = document.getElementById("wantSearch");
 let tradeFields = document.getElementById("tradeFields");
 let postNote = document.getElementById("postNote");
+
+let searchResults =
+    document.getElementById("wantResults");
+let editingTradeId = null;
+
+
+tradeWant.addEventListener("input", async () => {
+
+    if (tradeWant.value.length < 2) {
+        searchResults.textContent = "";
+        return;
+    }
+
+    const response = await fetch(
+        "/cards-search?q=" + encodeURIComponent(tradeWant.value)
+    );
+
+    const cards = await response.json();
+
+    searchResults.textContent = "";
+
+    for (const card of cards) {
+
+        let button = document.createElement("button");
+
+        button.type = "button";
+
+        button.textContent =
+            `${card.name} (${card.set_id} #${card.local_id})`;
+
+        button.addEventListener("click", () => {
+
+            tradeWant.value = card.name;
+
+            searchResults.textContent = "";
+        });
+
+        searchResults.appendChild(button);
+    }
+});
 
 // The offer and want boxes are only shown for a trade post
 postType.addEventListener("change", () => {
@@ -57,9 +97,16 @@ postForm.addEventListener("submit", async (e) => {
 
     postNote.textContent = "";
 
+    let method = "POST";
+
+    if (editingTradeId !== null) {
+        endpoint = `/trade-posts/${editingTradeId}`;
+        method = "PUT";
+    }
+
     try {
         const response = await fetch(endpoint, {
-            method: "POST",
+            method: method,
             headers: {
                 "Content-Type": "application/json"
             },
@@ -81,6 +128,7 @@ postForm.addEventListener("submit", async (e) => {
         content.value = "";
         tradeOffer.value = "";
         tradeWant.value = "";
+        editingTradeId = null;
         loadPosts();
     } catch (error) {
         console.log(error);
@@ -121,6 +169,25 @@ function makePost(post) {
         let wantLabel = document.createElement("strong");
         wantLabel.textContent = "Looking For:";
         postDiv.appendChild(wantLabel);
+
+        if (true) {
+            console.log("post username =", post.username);
+            console.log("saved name =", savedName);
+            let editButton = document.createElement("button");
+
+            editButton.textContent = "Edit";
+
+            editButton.addEventListener("click", () => {
+
+                content.value = post.content;
+                tradeOffer.value = post.trade_offer;
+                tradeWant.value = post.trade_want;
+
+                editingTradeId = post.id;
+            });
+
+            postDiv.appendChild(editButton);
+        }
 
         let want = document.createElement("p");
         want.textContent = post.trade_want || "Nothing listed";
