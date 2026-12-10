@@ -1153,81 +1153,68 @@ app.post("/trade-posts", authMiddleware, async (req, res) => {
 
 
 
+// PUT /trade-posts/:id
+// Edit your own OPEN trade post. Same rules as making a new one (POST /trade-posts):
+// the text must be 1 to 500 characters, you must own the card you offer, and the two cards must be
+// different cards that exist. The post must be yours and still open (not completed).
 app.put("/trade-posts/:id", authMiddleware, async (req, res) => {
-    let postId = Number(req.params.id);
+  const postId = Number(req.params.id);
+  const body = req.body || {};
+  const content = cleanText(body.content, maxPostLength, true);
+  const offerCardId = body.offerCardId;
+  const wantCardId = body.wantCardId;
 
-    let {
-        content,
-        offerCardId,
-        wantCardId
-    } = req.body;
+  if (!Number.isInteger(postId)) {
+    return res.status(400).send("Invalid trade");
+  }
+  if (content === null) {
+    return res.status(400).send("Write something first (up to " + maxPostLength + " characters)");
+  }
+  if (typeof offerCardId !== "string" || typeof wantCardId !== "string" || offerCardId === wantCardId) {
+    return res.status(400).send("Pick two different cards");
+  }
 
-    let owned = await pool.query(
-        "SELECT 1 FROM user_cards WHERE user_id = $1 AND card_id = $2 LIMIT 1",
-        [req.userId, offerCardId]
+  try {
+    // You can only offer a card you really own
+    const owned = await pool.query(
+      "SELECT 1 FROM user_cards WHERE user_id = $1 AND card_id = $2 LIMIT 1",
+      [req.userId, offerCardId]
+    );
+    if (owned.rows.length === 0) {
+      return res.status(400).send("You do not own the card you are offering");
+    }
+
+    // Both cards have to exist. The names are saved in the old text columns, as in POST /trade-posts.
+    const cardRows = await pool.query(
+      "SELECT id, name FROM cards WHERE id = ANY($1)",
+      [[offerCardId, wantCardId]]
+    );
+    const names = {};
+    for (const row of cardRows.rows) {
+      names[row.id] = row.name;
+    }
+    if (!names[offerCardId] || !names[wantCardId]) {
+      return res.status(400).send("Unknown card");
+    }
+
+    // The WHERE makes sure it is YOUR post, it is a trade, and it is still open
+    const result = await pool.query(
+      `UPDATE posts
+      SET content = $1, trade_offer = $2, trade_want = $3, offer_card_id = $4, want_card_id = $5
+      WHERE id = $6 AND user_id = $7 AND post_type = 'trade' AND trade_status = 'open'
+      RETURNING id`,
+      [content, names[offerCardId], names[wantCardId], offerCardId, wantCardId, postId, req.userId]
     );
 
-    if (owned.rows.length === 0) {
-        return res.status(400).send(
-            "You do not own the card you are offering"
-        );
+    if (result.rows.length === 0) {
+      return res.status(404).send("Trade not found");
     }
-    
-    try {
 
-        let cardRows = await pool.query(
-            "SELECT id, name FROM cards WHERE id = ANY($1)",
-            [[offerCardId, wantCardId]]
-        );
-
-        let names = {};
-
-        for (let row of cardRows.rows) {
-            names[row.id] = row.name;
-        }
-        console.log({
-            offerCardId,
-            wantCardId,
-            offerName: names[offerCardId],
-            wantName: names[wantCardId]
-        });
-        let result = await pool.query(
-            `
-            UPDATE posts
-            SET
-                content = $1,
-                trade_offer = $2,
-                trade_want = $3,
-                offer_card_id = $4,
-                want_card_id = $5
-            WHERE
-                id = $6
-                AND user_id = $7
-                AND post_type = 'trade'
-                AND trade_status = 'open'
-            RETURNING *
-            `,
-            [
-                content,
-                names[offerCardId],
-                names[wantCardId],
-                offerCardId,
-                wantCardId,
-                postId,
-                req.userId
-            ]
-        );
-
-        if (result.rows.length === 0) {
-            return res.status(404).send("Trade not found");
-        }
-
-        res.sendStatus(200);
-
-    } catch (error) {
-        console.log(error);
-        res.sendStatus(500);
-    }
+    res.sendStatus(200);
+  } catch (err) {
+    console.log(err);
+    res.status(500).send("Could not save the trade post");
+  }
 });
 
 

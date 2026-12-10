@@ -17,6 +17,20 @@ CREATE TABLE follows (
 	CHECK (follower_id <> following_id)
 );
 
+-- Every Pokemon card copied over from TCGdex (filled in by importCards.js)
+CREATE TABLE cards (
+    id TEXT PRIMARY KEY,
+    name TEXT,
+    set_id TEXT,
+    local_id TEXT,
+    rarity TEXT,
+    image TEXT,
+    tier TEXT NOT NULL DEFAULT 'common'
+);
+
+-- Makes "pick a random card of this tier from this set" fast, which pack opening does for every card
+CREATE INDEX cards_set_tier_index ON cards (set_id, tier);
+
 CREATE TABLE posts (
     id SERIAL PRIMARY KEY,
 
@@ -39,20 +53,6 @@ CREATE TABLE posts (
     accepted_by INT REFERENCES users(id),         -- who accepted the trade
     accepted_at TIMESTAMP                         
 );
-
--- Every Pokemon card copied over from TCGdex (filled in by importCards.js)
-CREATE TABLE cards (
-    id TEXT PRIMARY KEY,
-    name TEXT,
-    set_id TEXT,
-    local_id TEXT,
-    rarity TEXT,
-    image TEXT,
-    tier TEXT NOT NULL DEFAULT 'common'
-);
-
--- Makes "pick a random card of this tier from this set" fast, which pack opening does for every card
-CREATE INDEX cards_set_tier_index ON cards (set_id, tier);
 
 -- Which cards each user owns (one row per copy)
 CREATE TABLE user_cards (
