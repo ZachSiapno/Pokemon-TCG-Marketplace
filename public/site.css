@@ -351,3 +351,114 @@ textarea {
     font-size: 0.85rem;
 }
 
+
+
+/* =======================
+   TRADE POST: PICKING CARDS
+   (the picture grids in the post form on index.html)
+   ======================= */
+
+#tradeFields h4 {
+    margin: 16px 0 6px;
+}
+
+/* the card picked so far, with the button that opens the picker next to it */
+.chosen-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+#offerChosen,
+#wantChosen {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    min-width: 180px;
+    color: var(--muted);
+}
+
+#offerChosen img,
+#wantChosen img {
+    height: 90px;
+    border-radius: 6px;
+}
+
+#offerChosen span,
+#wantChosen span {
+    color: var(--dark);
+    font-weight: bold;
+}
+
+/* the box that holds a search box, filters and a grid of cards */
+.picker {
+    margin-top: 8px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--page);
+}
+
+.picker-filters {
+    display: flex;
+    gap: 10px;
+}
+
+.picker-filters select {
+    flex: 1;
+}
+
+.picker p {
+    margin: 0 0 8px;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+/* the cards, as many in a row as fit */
+.card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    gap: 10px;
+}
+
+/* one card in the grid. The border color is the card's rarity. */
+.card-tile {
+    --tier-color: #9aa3ad;
+    background: var(--white);
+    color: var(--dark);
+    border: 3px solid var(--tier-color);
+    border-radius: 10px;
+    padding: 6px;
+    text-align: center;
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+
+.card-tile:hover {
+    background: var(--white);
+    box-shadow: 0 0 0 3px var(--yellow);
+}
+
+.card-tile[data-tier="common"] { --tier-color: #9aa3ad; }
+.card-tile[data-tier="uncommon"] { --tier-color: #3fb86a; }
+.card-tile[data-tier="rare"] { --tier-color: #3b8bff; }
+.card-tile[data-tier="ultra"] { --tier-color: #a35cff; }
+.card-tile[data-tier="legendary"] { --tier-color: #ffc933; }
+
+.card-tile img {
+    width: 100%;
+    display: block;
+    border-radius: 4px;
+}
+
+.tile-name {
+    font-weight: bold;
+    margin-top: 4px;
+}
+
+.tile-where,
+.tile-rarity {
+    color: var(--muted);
+}

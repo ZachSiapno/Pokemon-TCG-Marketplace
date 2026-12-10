@@ -57,25 +57,48 @@
                     maxlength="500"
                 ></textarea>
 
+                <!--
+                 The two card pickers for a trade post (index.js fills them in).
+                 For each card: a box that shows the card picked so far (as a picture), a button that opens
+                 the picker, and the picker itself (a grid of card pictures).
+                -->
                 <div id="tradeFields" style="display:none;">
 
-                    <label>
-                        Card you're offering
-                    </label>
+                    <h4>Card you're offering</h4>
+                    <div class="chosen-row">
+                        <div id="offerChosen">No card picked yet.</div>
+                        <button type="button" id="offerToggle">Pick from my cards</button>
+                    </div>
+                    <div id="offerPicker" class="picker" hidden>
+                        <input type="text" id="offerSearch" placeholder="Filter your cards by name...">
+                        <p id="offerMessage"></p>
+                        <div id="offerGrid" class="card-grid"></div>
+                    </div>
 
-                    <select id="offerCard"></select>
-
-                    <input
-                        type="text"
-                        id="wantSearch"
-                        placeholder="Search for the card you want..."
-                    >
-
-                    <div id="wantResults"></div>
-
-                    <p id="wantChosen"></p>
-
-                    <div id="tradeSearchResults"></div>
+                    <h4>Card you want</h4>
+                    <div class="chosen-row">
+                        <div id="wantChosen">No card picked yet.</div>
+                        <button type="button" id="wantToggle">Search for a card</button>
+                    </div>
+                    <div id="wantPicker" class="picker" hidden>
+                        <input type="text" id="wantSearch" maxlength="100" placeholder="Search for the card you want...">
+                        <div class="picker-filters">
+                            <select id="wantTier">
+                                <option value="">Any rarity</option>
+                                <option value="common">Common</option>
+                                <option value="uncommon">Uncommon</option>
+                                <option value="rare">Rare</option>
+                                <option value="ultra">Ultra</option>
+                                <option value="legendary">Legendary</option>
+                            </select>
+                            <select id="wantSet">
+                                <option value="">Any set</option>
+                            </select>
+                        </div>
+                        <p id="wantMessage">Type a card name to see the matching cards.</p>
+                        <div id="wantGrid" class="card-grid"></div>
+                        <button type="button" id="wantMore" hidden>Show more cards</button>
+                    </div>
 
                 </div>
 
