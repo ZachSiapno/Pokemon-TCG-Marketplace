@@ -11,7 +11,8 @@
     "setupCoins": "psql -U postgres -d pokemontcg -f coinPurchasesSetup.sql",
     "setupHistory": "psql -U postgres -d pokemontcg -f packHistorySetup.sql",
     "setupInventory": "psql -U postgres -d pokemontcg -f inventorySetup.sql",
-    "setupTiers": "psql -U postgres -d pokemontcg -f tiersSetup.sql"
+    "setupTiers": "psql -U postgres -d pokemontcg -f tiersSetup.sql",
+    "setupTrades": "psql -U postgres -d pokemontcg -f tradesMigration.sql"
   },
   "dependencies": {
     "argon2": "^0.45.2",
