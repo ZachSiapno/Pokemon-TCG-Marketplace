@@ -163,10 +163,14 @@ function makePost(post) {
     let postDiv = document.createElement("div");
 
     // who wrote it
+    // The name is a link to that player's profile (profile.html?user=name).
+    // encodeURIComponent makes the name safe to put in an address, and textContent keeps it plain text.
     let who = document.createElement("h3");
-    who.textContent = post.username;
+    let nameLink = document.createElement("a");
+    nameLink.href = "profile.html?user=" + encodeURIComponent(post.username);
+    nameLink.textContent = post.username;
+    who.appendChild(nameLink);
     postDiv.appendChild(who);
-
     // what they wrote
     let text = document.createElement("p");
     text.textContent = post.content;
