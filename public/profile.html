@@ -40,12 +40,24 @@
         </div>
 
         <main>
-            <div id="display">
-                Featured Cards Here
+            <!-- Pack history tab (it replaces the old "Featured Cards Here" box): the packs the player opened
+                 and the cards that came out of them. profile.js fills in #packHistory. -->
+            <div id="display" style="display: none;">
+                <h2>Pack history</h2>
+                <div id="packHistory">Loading...</div>
             </div>
 
-            <div id="collection" style="display: none;">
-                Collection Here
+            <!--
+             Collection tab, the one shown when a profile opens: how many cards the player owns, their best 5
+             cards (highest rarity first) and a button to the full collection page.
+             profile.js fills this in when the page loads.
+            -->
+            <div id="collection">
+                <h2>Best cards</h2>
+                <p id="collectionCounts"></p>
+                <!-- profile.js puts up to 5 of the player's best cards here -->
+                <div id="collectionPreview"></div>
+                <a id="collectionLink" class="view-button" hidden>View full collection</a>
             </div>
 
             <div id="trades" style="display: none;">

@@ -7,12 +7,28 @@ let cookieParser = require("cookie-parser");
 let argon2 = require("argon2");
 let crypto = require("crypto");
 
+/* Stripe (buying coins). The secret key comes from env.json, never from the code itself. */
+let stripe = null;
+if (env.stripeSecretKey) {
+  stripe = require("stripe")(env.stripeSecretKey);
+} else {
+  // Without a key the rest of the site still works; only buying coins is turned off.
+  console.log("No stripeSecretKey in env.json, so buying coins is turned off");
+}
+
 let hostname = "localhost";
 let port = 3000;
 let app = express();
 
 //app.use(express.urlencoded({ extended: true }));
-app.use(express.json());
+// Parse JSON bodies, EXCEPT for the Stripe webhook (it needs the raw, unparsed body to check its signature)
+app.use((req, res, next) => {
+  if (req.path === "/stripe/webhook") {
+    next();
+  } else {
+    express.json()(req, res, next);
+  }
+});
 app.use(cookieParser());   // lets us read cookies with req.cookies
 
 app.use(express.static("public"));
@@ -468,7 +484,9 @@ app.get("/cards/:id", (req, res) => {
 
 app.get("/profile/:username", async (req, res) => {
   const user = req.params.username;
-  const viewerId = Number(req.query.viewerId);
+  // Who is looking at this profile? This comes from the login cookie (null if nobody is logged in).
+  // It used to come from the address (?viewerId=3), which anyone could change to be someone else.
+  const viewerId = getUserId(req.cookies.token);
 
   try {
     const userData = await pool.query(
@@ -526,7 +544,9 @@ app.get("/profile/:username", async (req, res) => {
       username: username,
       followerCount: followerCount,
       followingCount: followingCount,
-      isFollowing: isFollowing
+      isFollowing: isFollowing,
+      loggedIn: viewerId !== null,     // profile.js only shows a Follow button to logged in visitors
+      isMe: viewerId === id            // ... and never on their own profile
     });
 
   } catch (err) {
@@ -747,16 +767,28 @@ app.post("/packs/buy", authMiddleware, async (req, res) => {
       });
     }
 
+    // Below code saves a record of this pack opening, for the pack history on the player's profile.
+    // It is part of the same transaction, so there is never a history entry without its cards
+    // (or the other way around).
+    let opening = await client.query(
+      `INSERT INTO pack_openings (user_id, set_id, pack_type, price)
+      VALUES ($1, $2, $3, $4)
+      RETURNING id`,
+      [req.userId, setId, packType, pack.price]
+    );
+    for (let position = 0; position < cards.length; position++) {
+      await client.query(
+        "INSERT INTO pack_opening_cards (opening_id, card_id, position) VALUES ($1, $2, $3)",
+        [opening.rows[0].id, cards[position].id, position]
+      );
+    }
+
     await client.query("COMMIT");
     res.json({ cards: cards, coins: spent.rows[0].coins });
   } catch (error) {
     // Something went wrong. Undo everything, so no coins are lost.
     console.log(error);
-    try {
-      await client.query("ROLLBACK");
-    } catch (rollbackError) {
-      console.log(rollbackError);
-    }
+    await client.query("ROLLBACK")
     res.status(500).send("Could not open the pack");
   } finally {
     // Give the connection back, whether it worked or not
@@ -771,7 +803,7 @@ app.post("/packs/buy", authMiddleware, async (req, res) => {
 // The page that shows a player's cards. The page is the same for everyone.
 // collection.js reads the player's name from the address and asks the data route below for their cards.
 //   /collection             your own cards (collection.js asks /me who you are)
-//   /collection/Zach        the cards of the player named ZachSiapno, which anyone can look at
+//   /collection/ZachSiapno        the cards of the player named ZachSiapno, which anyone can look at
 app.get("/collection", (req, res) => {
   res.sendFile(__dirname + "/public/collection.html");
 });
@@ -787,11 +819,7 @@ app.get("/collection/:username", (req, res) => {
 //
 // A player who owns 3 copies of a card still gets ONE entry for it, with "copies": 3.
 // The database stores one row per copy (user_cards), so COUNT(*) with GROUP BY adds the copies up.
-//
-// Success would give back a 200 status code and give the following result:
-//  { username: "ZachSiapno", total: 25, unique: 21, cards: [{ id, name, localId, rarity, tier, image, setId, copies }, ...] }
-//   total represents every copy of a card added up, unique represents how many different cards.
-// Failure: 404 "User not found", or 500 "Could not load the collection"
+// total represents every copy of a card added up, unique represents how many different cards.
 app.get("/users/:username/collection", (req, res) => {
   pool.query("SELECT id, username FROM users WHERE username = $1", [req.params.username])
     .then((userResult) => {
@@ -846,8 +874,25 @@ app.get("/users/:username/collection", (req, res) => {
 
 
 
-app.post("/follow", async (req, res) => {
-  const { follower_id, following_id } = req.body;
+/*
+  FOLLOWING
+*/
+
+// POST /follow
+// The logged in user follows another user. Body: { following_id: 3 }
+// authMiddleware makes sure the user is logged in and puts their id in req.userId.
+// Who is doing the following ALWAYS comes from the login cookie (req.userId), never from the body.
+// (It used to come from the body, so anyone could make any user follow anyone.)
+app.post("/follow", authMiddleware, async (req, res) => {
+  const followingId = req.body ? req.body.following_id : undefined;
+
+  // has to be a whole number
+  if (!Number.isInteger(followingId)) {
+    return res.status(400).send("Invalid user");
+  }
+  if (followingId === req.userId) {
+    return res.status(400).send("You cannot follow yourself");
+  }
 
   try {
     await pool.query(
@@ -855,10 +900,14 @@ app.post("/follow", async (req, res) => {
       VALUES ($1, $2)
       ON CONFLICT DO NOTHING
       `,
-      [follower_id, following_id]
+      [req.userId, followingId]
     );
     res.sendStatus(200);
   } catch (err) {
+    // 23503 is the database saying "that id is not in the users table"
+    if (err.code === "23503") {
+      return res.status(400).send("That user does not exist");
+    }
     console.log(err);
     res.sendStatus(500);
   }
@@ -866,8 +915,15 @@ app.post("/follow", async (req, res) => {
 
 
 
-app.post("/unfollow", async (req, res) => {
-  const { follower_id, following_id } = req.body;
+// POST /unfollow
+// The logged in user stops following another user. Body: { following_id: 3 }
+// Same rules as /follow: the user comes from the login cookie.
+app.post("/unfollow", authMiddleware, async (req, res) => {
+  const followingId = req.body ? req.body.following_id : undefined;
+
+  if (!Number.isInteger(followingId)) {
+    return res.status(400).send("Invalid user");
+  }
 
   try {
     await pool.query(
@@ -875,7 +931,7 @@ app.post("/unfollow", async (req, res) => {
       WHERE follower_id=$1
       AND following_id=$2
       `,
-      [follower_id, following_id]
+      [req.userId, followingId]
     );
     res.sendStatus(200);
   } catch (err) {
@@ -889,6 +945,35 @@ app.post("/unfollow", async (req, res) => {
 /*
   POSTS AND TRADES
 */
+
+// The longest a post's text may be. The same number is in index.html (maxlength) so the page stops typing first.
+let maxPostLength = 500;
+
+// Cleans up text sent by the browser.
+// Gives back the text with the spaces at both ends removed, or null if it is not text,
+// is empty (when "required" is true), or is longer than maxLength.
+// If a value is not "required" and was left out, the answer is empty text ("").
+function cleanText(value, maxLength, required) {
+  if ((value === undefined || value === null) && !required) {
+    return "";
+  }
+
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  let text = value.trim();
+
+  if (text.length > maxLength) {
+    return null;
+  }
+  if (required && text.length === 0) {
+    return null;
+  }
+
+  return text;
+}
+
 
 // GET /cards-search?q=pika
 // Looks up cards by name so the person making a trade can pick the card they want.
@@ -914,12 +999,12 @@ app.get("/cards-search", async (req, res) => {
   }
 });
 
+
 // GET /posts?q=text
 // The feed. If you are logged in, each trade also says if you own the card it wants (i_own_wanted)
 // and if you rejected it (rejected_by_me).
 // Rejected trades are hidden, UNLESS you typed something in the search bar. That is how you find them later.
 app.get("/posts", async (req, res) => {
-  // getUserId gives null if nobody is logged in, and that is fine here
   let viewerId = getUserId(req.cookies.token);
 
   let q = req.query.q;
@@ -938,6 +1023,7 @@ app.get("/posts", async (req, res) => {
         p.trade_offer,
         p.trade_want,
         p.trade_status,
+        p.created_at,
         p.offer_card_id,
         p.want_card_id,
         oc.image AS offer_image,
@@ -973,7 +1059,7 @@ app.get("/posts", async (req, res) => {
       post.want_image = post.want_image ? post.want_image + "/low.webp" : null;
       return post;
     });
-    
+
     // No search text: hide the trades this person rejected
     if (q === "") {
       posts = posts.filter((post) => !post.rejected_by_me);
@@ -986,33 +1072,45 @@ app.get("/posts", async (req, res) => {
   }
 });
 
-// POST /posts   Body: { content }
-// A normal text post. (index.js was sending these, but there was no route for them yet.)
-app.post("/posts", authMiddleware, async (req, res) => {
-  let content = (req.body || {}).content;
 
-  if (typeof content !== "string" || content.trim() === "") {
-    return res.status(400).send("Write something first");
+// POST /posts
+// Make a normal post. The poster is the logged in user (req.userId), never an id sent in the body.
+// Success: 201 and { id }. Errors: 400 (empty or too long), 403 (not logged in), 500
+app.post("/posts", authMiddleware, async (req, res) => {
+  const content = cleanText(req.body ? req.body.content : undefined, maxPostLength, true);
+
+  if (content === null) {
+    return res.status(400).send("Write something first (up to " + maxPostLength + " characters)");
   }
 
   try {
-    await pool.query(
-      `INSERT INTO posts (user_id, post_type, content) VALUES ($1, 'post', $2)`,
+    const result = await pool.query(
+      `INSERT INTO posts (user_id, post_type, content)
+      VALUES ($1, 'post', $2)
+      RETURNING id`,
       [req.userId, content]
     );
-    res.sendStatus(201);
+
+    res.status(201).json({ id: result.rows[0].id });
   } catch (err) {
     console.log(err);
-    res.sendStatus(500);
+    res.status(500).send("Could not save the post");
   }
 });
 
-// POST /trade-posts   Body: { content, offerCardId, wantCardId }
-// The user id comes from the login cookie (req.userId), not from the body,
-// so nobody can post a trade as somebody else.
-app.post("/trade-posts", authMiddleware, async (req, res) => {
-  let { content, offerCardId, wantCardId } = req.body || {};
 
+// POST /trade-posts   Body: { content, offerCardId, wantCardId }
+// The card names are saved in the old text columns (trade_offer / trade_want),
+// so the profile page and the search still work.
+app.post("/trade-posts", authMiddleware, async (req, res) => {
+  const body = req.body || {};
+  const content = cleanText(body.content, maxPostLength, true);
+  const offerCardId = body.offerCardId;
+  const wantCardId = body.wantCardId;
+
+  if (content === null) {
+    return res.status(400).send("Write something first (up to " + maxPostLength + " characters)");
+  }
   if (typeof offerCardId !== "string" || typeof wantCardId !== "string" || offerCardId === wantCardId) {
     return res.status(400).send("Pick two different cards");
   }
@@ -1027,8 +1125,6 @@ app.post("/trade-posts", authMiddleware, async (req, res) => {
       return res.status(400).send("You do not own the card you are offering");
     }
 
-    // Get both card names. They are saved in the old text columns (trade_offer / trade_want)
-    // so the profile page and the search still work.
     let cardRows = await pool.query(
       "SELECT id, name FROM cards WHERE id = ANY($1)",
       [[offerCardId, wantCardId]]
@@ -1041,17 +1137,20 @@ app.post("/trade-posts", authMiddleware, async (req, res) => {
       return res.status(400).send("Unknown card");
     }
 
-    await pool.query(
+    const result = await pool.query(
       `INSERT INTO posts (user_id, post_type, content, trade_offer, trade_want, offer_card_id, want_card_id)
-      VALUES ($1, 'trade', $2, $3, $4, $5, $6)`,
-      [req.userId, content || "", names[offerCardId], names[wantCardId], offerCardId, wantCardId]
+      VALUES ($1, 'trade', $2, $3, $4, $5, $6)
+      RETURNING id`,
+      [req.userId, content, names[offerCardId], names[wantCardId], offerCardId, wantCardId]
     );
-    res.sendStatus(201);
+
+    res.status(201).json({ id: result.rows[0].id });
   } catch (err) {
     console.log(err);
-    res.status(500).send("Could not create the trade");
+    res.status(500).send("Could not save the trade post");
   }
 });
+
 
 // POST /trades/:id/reject
 // Hides this trade for the logged in person ONLY. Nothing is deleted, so everyone else still sees it.
@@ -1072,9 +1171,9 @@ app.post("/trades/:id/reject", authMiddleware, async (req, res) => {
   }
 });
 
+
 // POST /trades/:id/accept
-// Same idea as buying a pack: one transaction, so either the whole swap happens or none of it does.
-// Checks that BOTH people still own their card, then each user_cards row switches to the other person.
+// One transaction: either the whole swap happens or none of it does.
 app.post("/trades/:id/accept", authMiddleware, async (req, res) => {
   let postId = Number(req.params.id);
 
@@ -1102,7 +1201,6 @@ app.post("/trades/:id/accept", authMiddleware, async (req, res) => {
       return res.status(400).send("You cannot accept your own trade");
     }
 
-    // Does the person accepting own the card the poster wants?
     let mine = await client.query(
       "SELECT id FROM user_cards WHERE user_id = $1 AND card_id = $2 LIMIT 1",
       [req.userId, trade.want_card_id]
@@ -1112,7 +1210,6 @@ app.post("/trades/:id/accept", authMiddleware, async (req, res) => {
       return res.status(400).send("You do not own the card they want");
     }
 
-    // Does the poster still own the card they offered? (They may have traded it away since)
     let theirs = await client.query(
       "SELECT id FROM user_cards WHERE user_id = $1 AND card_id = $2 LIMIT 1",
       [trade.user_id, trade.offer_card_id]
@@ -1126,7 +1223,6 @@ app.post("/trades/:id/accept", authMiddleware, async (req, res) => {
     await client.query("UPDATE user_cards SET user_id = $1 WHERE id = $2", [req.userId, theirs.rows[0].id]);
     await client.query("UPDATE user_cards SET user_id = $1 WHERE id = $2", [trade.user_id, mine.rows[0].id]);
 
-    // Mark the trade done. It stays in the feed and in search as history.
     await client.query(
       `UPDATE posts SET trade_status = 'completed', accepted_by = $1, accepted_at = NOW() WHERE id = $2`,
       [req.userId, postId]
@@ -1149,23 +1245,481 @@ app.post("/trades/:id/accept", authMiddleware, async (req, res) => {
 
 
 
+// GET /users/:username/trades
+// The trade posts of one player, newest first. Anyone can read them.
+// Success: 200 and a list of posts (an empty list if there are none or there is no such player).
 app.get("/users/:username/trades", async (req, res) => {
-    const { username } = req.params;
+  const { username } = req.params;
 
+  try {
     const result = await pool.query(
-        `
-        SELECT p.*
-        FROM posts p
-        JOIN users u
-            ON p.user_id = u.id
-        WHERE u.username = $1
-        AND p.post_type = 'trade'
-        ORDER BY p.created_at DESC
-        `,
-        [username]
+      `
+      SELECT p.*
+      FROM posts p
+      JOIN users u
+          ON p.user_id = u.id
+      WHERE u.username = $1
+      AND p.post_type = 'trade'
+      ORDER BY p.created_at DESC
+      `,
+      [username]
     );
 
     res.json(result.rows);
+  } catch (err) {
+    console.log(err);
+    res.status(500).send("Could not load the trades");
+  }
+});
+
+/*
+  CARD SEARCH (the marketplace page)
+*/
+
+// How many cards one batch of search results has. The page asks for the next batch with page=2, page=3 ...
+let searchPageSize = 60;
+
+// How a card's tier is turned into a number (common is lowest, legendary is highest), so SQL can sort by rarity.
+let tierRank = "CASE tier WHEN 'common' THEN 0 WHEN 'uncommon' THEN 1 WHEN 'rare' THEN 2 WHEN 'ultra' THEN 3 WHEN 'legendary' THEN 4 ELSE 0 END";
+
+// The ways the results can be sorted. The word the page sends (name, rarity or set) picks one of these.
+// This SQL is written here, by us. It is never built from text the browser sends, so nothing a visitor
+// types can end up inside the SQL.
+// local_id is text, so sorting by LENGTH first puts "2" before "10" (shorter numbers first).
+// The last item, id, makes sure cards with everything else equal always come in the same order,
+// otherwise a card could show up on two batches or on none.
+let searchSorts = {
+  name: "name ASC, set_id ASC, LENGTH(local_id) ASC, local_id ASC, id ASC",
+  rarity: tierRank + " DESC, name ASC, set_id ASC, LENGTH(local_id) ASC, local_id ASC, id ASC",
+  set: "set_id ASC, LENGTH(local_id) ASC, local_id ASC, id ASC"
+};
+
+
+// GET /catalog/cards
+// Search every card in our cards table (the cards imported from TCGdex), across all sets.
+// Every part of the address after the ? is optional, and the ones that are given all have to match:
+//   name    part of a card's name, any capitals ("grenin" finds every Greninja)
+//   tier    common, uncommon, rare, ultra or legendary
+//   rarity  the exact rarity from TCGdex, like "Rare Holo" (the list of them is at /catalog/filters)
+//   set     a set's id, like "base1"
+//   sort    name (the default), rarity (highest first) or set
+//   page    1 (the default), 2, 3 ... one batch of 60 cards each
+// Example: /catalog/cards?name=greninja&tier=legendary&sort=rarity
+//
+// Success: 200 and { total: 134, page: 1, pageSize: 60,
+//                    cards: [{ id, name, localId, rarity, tier, image, setId }, ...] }
+//   total is how many cards match in all, not only the ones in this batch.
+// Errors: 400 (a value that makes no sense, like tier=banana) or 500
+app.get("/catalog/cards", (req, res) => {
+  // Read what was sent. Anything that is not text counts as "not given".
+  let name = typeof req.query.name === "string" ? req.query.name.trim() : "";
+  let tier = typeof req.query.tier === "string" ? req.query.tier : "";
+  let rarity = typeof req.query.rarity === "string" ? req.query.rarity : "";
+  let setId = typeof req.query.set === "string" ? req.query.set : "";
+  let sort = typeof req.query.sort === "string" ? req.query.sort : "name";
+  let page = req.query.page === undefined ? 1 : Number(req.query.page);
+
+  // Check it. A value that makes no sense gets a 400, not a guess.
+  if (name.length > 100) {
+    return res.status(400).send("The name is too long");
+  }
+  if (tier !== "" && !tierOrder.includes(tier)) {
+    return res.status(400).send("Unknown rarity tier");
+  }
+  if (!searchSorts.hasOwnProperty(sort)) {
+    return res.status(400).send("Unknown sort");
+  }
+  if (!Number.isInteger(page) || page < 1) {
+    return res.status(400).send("Invalid page");
+  }
+
+  // Build the WHERE part of the query: one condition for each box that was filled in.
+  // The values are never put into the SQL text. They go in the list "values", and the text only
+  // says $1, $2 ... where each one belongs. That is what keeps the search safe.
+  let conditions = [];
+  let values = [];
+
+  if (name !== "") {
+    // In a LIKE search, % and _ are wildcards. Put a backslash in front of them (and of a backslash),
+    // so that a card search for "100%" looks for the real characters.
+    let escaped = name.replace(/[\\%_]/g, "\\$&");
+    values.push("%" + escaped + "%");           // the % on both ends means "anywhere in the name"
+    conditions.push("name ILIKE $" + values.length);    // ILIKE ignores capital letters
+  }
+  if (tier !== "") {
+    values.push(tier);
+    conditions.push("tier = $" + values.length);
+  }
+  if (rarity !== "") {
+    values.push(rarity);
+    conditions.push("rarity = $" + values.length);
+  }
+  if (setId !== "") {
+    values.push(setId);
+    conditions.push("set_id = $" + values.length);
+  }
+
+  let where = "";
+  if (conditions.length > 0) {
+    where = "WHERE " + conditions.join(" AND ");
+  }
+
+  // Two questions for the database: how many cards match in all, and the cards in this batch.
+  // Promise.all sends both at the same time and waits for both answers (like the /sets route does).
+  // The second question needs two more values: how many to take (LIMIT) and how many to skip (OFFSET).
+  let batchValues = values.concat([searchPageSize, (page - 1) * searchPageSize]);
+
+  Promise.all([
+    pool.query("SELECT COUNT(*) AS n FROM cards " + where, values),
+    pool.query(
+      `SELECT id, name, local_id, rarity, tier, image, set_id
+      FROM cards
+      ${where}
+      ORDER BY ${searchSorts[sort]}
+      LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+      batchValues
+    )
+  ])
+    .then((results) => {
+      let countResult = results[0];
+      let cardResult = results[1];
+
+      let cards = cardResult.rows.map((row) => {
+        // The table only keeps the start of the picture address. A size and file type are added.
+        // low is the smaller picture, which is enough for a grid of cards.
+        let image = null;
+        if (row.image) {
+          image = row.image + "/low.webp";
+        }
+
+        return {
+          id: row.id,
+          name: row.name,
+          localId: row.local_id,
+          rarity: row.rarity,
+          tier: row.tier,
+          image: image,
+          setId: row.set_id
+        };
+      });
+
+      res.json({
+        total: Number(countResult.rows[0].n),
+        page: page,
+        pageSize: searchPageSize,
+        cards: cards
+      });
+    })
+    .catch((error) => {
+      console.log(error);
+      res.status(500).send("Could not search the cards");
+    });
+});
+
+
+// GET /catalog/filters
+// What the search boxes on the marketplace page can offer: every rarity that exists in the cards table
+// (with its tier and how many cards have it) and every set that has cards (with how many).
+// The page fills its dropdowns from this. It gets the sets' names from /sets, using the ids here.
+// Success: 200 and { rarities: [{ rarity: "Rare Holo", tier: "rare", count: 120 }, ...],
+//                    sets: [{ id: "base1", count: 102 }, ...] }
+app.get("/catalog/filters", (req, res) => {
+  Promise.all([
+    pool.query(
+      `SELECT rarity, tier, COUNT(*) AS n
+      FROM cards
+      WHERE rarity IS NOT NULL
+      GROUP BY rarity, tier
+      ORDER BY rarity`
+    ),
+    pool.query(
+      `SELECT set_id, COUNT(*) AS n
+      FROM cards
+      GROUP BY set_id
+      ORDER BY set_id`
+    )
+  ])
+    .then((results) => {
+      let rarities = results[0].rows.map((row) => {
+        return { rarity: row.rarity, tier: row.tier, count: Number(row.n) };
+      });
+      let sets = results[1].rows.map((row) => {
+        return { id: row.set_id, count: Number(row.n) };
+      });
+
+      res.json({ rarities: rarities, sets: sets });
+    })
+    .catch((error) => {
+      console.log(error);
+      res.status(500).send("Could not load the search options");
+    });
+});
+
+/*
+  BUYING COINS WITH STRIPE (test mode)
+
+  The steps, from the player's side:
+    1. The player clicks "Buy" on the /coins page.            -> POST /coins/checkout
+    2. Our server asks Stripe for a checkout page and sends the player there.
+    3. The player pays on Stripe's page (test card 4242 4242 4242 4242).
+    4. Stripe sends US a message (a "webhook") saying the payment worked.   -> POST /stripe/webhook
+    5. Our server adds the coins.
+    6. Stripe sends the player back to /coins?status=success.
+
+  The coins are added ONLY in step 5, because only the webhook message proves the money arrived.
+*/
+
+// The coin packs for sale. The PRICES LIVE HERE, on the server. The browser only sends which pack
+// it wants, never a price, so nobody can change the price by editing the page.
+// price is in cents (Stripe counts money in cents): 199 means $1.99.
+let coinPacks = {
+  small:  { coins: 200,  price: 199 },
+  medium: { coins: 600,  price: 599 },
+  large:  { coins: 1500, price: 1999 }
+};
+
+// Where Stripe sends the player back to. On a real website, put "siteUrl" in env.json
+// (for example "https://our-app.onrender.com"). On your own computer it is localhost.
+let siteUrl = env.siteUrl || `http://${hostname}:${port}`;
+
+
+// GET /coins
+// The page where coins are bought. The page gets its data from /coins/options, /coins/history and /me.
+app.get("/coins", (req, res) => {
+  res.sendFile(__dirname + "/public/coins.html");
+});
+
+
+// GET /coins/options
+app.get("/coins/options", (req, res) => {
+  res.json({ packs: coinPacks });
+});
+
+
+// GET /coins/history
+// The logged in player's last 10 coin purchases, newest first.
+// Success: 200 and [{ id, coins, amountCents, createdAt }, ...]   Errors: 403 (not logged in), 500
+app.get("/coins/history", authMiddleware, (req, res) => {
+  pool.query(
+    `SELECT id, coins, amount_cents, created_at
+    FROM coin_purchases
+    WHERE user_id = $1
+    ORDER BY id DESC
+    LIMIT 10`,
+    [req.userId]
+  )
+    .then((result) => {
+      let purchases = [];
+      for (let row of result.rows) {
+        purchases.push({
+          id: row.id,
+          coins: row.coins,
+          amountCents: row.amount_cents,
+          createdAt: row.created_at
+        });
+      }
+      res.json(purchases);
+    })
+    .catch((error) => {
+      console.log(error);
+      res.status(500).send("Could not load your purchases");
+    });
+});
+
+
+// POST /coins/checkout
+// Start a purchase. Body: { packId: "small" }
+// Success: 200 and { url: "https://checkout.stripe.com/..." }. The page sends the player to that address.
+// Errors: 400 (not one of our packs), 403 (not logged in), 500 (Stripe is not set up or did not answer)
+app.post("/coins/checkout", authMiddleware, (req, res) => {
+  if (stripe === null) {
+    return res.status(500).send("Buying coins is not set up on this server");
+  }
+
+  let { packId } = req.body || {};
+
+  // The pack has to be one of OUR packs. (hasOwnProperty stops names like "constructor".)
+  if (typeof packId !== "string" || !coinPacks.hasOwnProperty(packId)) {
+    return res.status(400).send("Invalid coin pack");
+  }
+  let pack = coinPacks[packId];
+
+  // Ask Stripe to make a checkout page for exactly this pack.
+  stripe.checkout.sessions.create({
+    mode: "payment",   // one payment (not a subscription)
+    line_items: [
+      {
+        quantity: 1,
+        price_data: {
+          currency: "usd",
+          unit_amount: pack.price,
+          product_data: { name: pack.coins + " coins" }
+        }
+      }
+    ],
+    // This portion is to help remember WHO is buying WHAT. Stripe hands this back to us in the webhook message.
+    metadata: { userId: String(req.userId), packId: packId },
+    success_url: siteUrl + "/coins?status=success",
+    cancel_url: siteUrl + "/coins?status=cancelled"
+  })
+    .then((session) => {
+      res.json({ url: session.url });
+    })
+    .catch((error) => {
+      console.log(error.message);
+      res.status(500).send("Could not start the payment");
+    });
+});
+
+
+// POST /stripe/webhook
+// Stripe calls this route by itself after a payment. A player never visits it.
+// There is no login here (Stripe has no cookie). The SIGNATURE is what proves the message is real.
+// express.raw gives us the body as the exact original bytes, which the signature check needs.
+// (That is also why express.json() is skipped for this one address at the top of server.js.)
+//
+// We answer 200 when we are done with a message, so Stripe stops sending it.
+// We answer 400 for a fake or damaged message, and 500 if our database failed
+// (Stripe tries again later after a 500, which is what we want).
+app.post("/stripe/webhook", express.raw({ type: "application/json" }), async (req, res) => {
+  if (stripe === null || !env.stripeWebhookSecret) {
+    return res.status(500).send("Webhooks are not set up on this server");
+  }
+
+  // Check the signature. This throws an error if the message was not really sent by Stripe.
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(
+      req.body,
+      req.headers["stripe-signature"],
+      env.stripeWebhookSecret
+    );
+  } catch (error) {
+    console.log("Bad webhook signature:", error.message);
+    return res.status(400).send("Bad signature");
+  }
+
+  // Stripe sends many kinds of events. We only care that a checkout was completed.
+  if (event.type !== "checkout.session.completed") {
+    return res.json({ received: true });
+  }
+
+  let session = event.data.object;
+  let userId = Number(session.metadata && session.metadata.userId);
+  let pack = null;
+  if (session.metadata && coinPacks.hasOwnProperty(session.metadata.packId)) {
+    pack = coinPacks[session.metadata.packId];
+  }
+
+  // Only pay out for a finished payment that matches one of OUR packs and its price.
+  // The coin amount comes from OUR list, not from anything in the message.
+  if (session.payment_status !== "paid" || !Number.isInteger(userId) || pack === null ||
+      session.amount_total !== pack.price) {
+    console.log("Ignored a checkout we could not match:", session.id);
+    return res.json({ received: true });
+  }
+
+  let client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    // Save the purchase. If this session id was already saved (Stripe sent the message twice),
+    // ON CONFLICT DO NOTHING saves nothing and RETURNING gives back no row.
+    let saved = await client.query(
+      `INSERT INTO coin_purchases (user_id, stripe_session_id, coins, amount_cents)
+      VALUES ($1, $2, $3, $4)
+      ON CONFLICT (stripe_session_id) DO NOTHING
+      RETURNING id`,
+      [userId, session.id, pack.coins, pack.price]
+    );
+
+    // Add the coins only the FIRST time. Saving the purchase and adding the coins
+    // are in one transaction, so we can never do one without the other.
+    if (saved.rows.length > 0) {
+      await client.query("UPDATE users SET coins = coins + $1 WHERE id = $2", [pack.coins, userId]);
+      console.log("Added " + pack.coins + " coins to user " + userId);
+    }
+
+    await client.query("COMMIT");
+    res.json({ received: true });
+  } catch (error) {
+    console.log(error);
+    await client.query("ROLLBACK");
+    res.status(500).send("Could not save the purchase");
+  } finally {
+    client.release();
+  }
+});
+
+
+// GET /users/:username/packs
+// A player's pack history: their 20 most recent pack openings, newest first, with the cards from each.
+// Public (like the collection): anyone can see which packs a player opened.
+// Success: 200 and [{ id, setId, packType, price, createdAt,
+//                     cards: [{ id, name, localId, rarity, tier, image }, ...] }, ...]
+// Errors: 404 (no such player), 500
+app.get("/users/:username/packs", (req, res) => {
+  pool.query("SELECT id FROM users WHERE username = $1", [req.params.username])
+    .then((userResult) => {
+      if (userResult.rows.length === 0) {
+        res.status(404).send("User not found");
+        return;
+      }
+
+      // The inner SELECT picks this player's 20 newest openings. Then each opening is joined with its
+      // cards. The rows come back newest opening first, and the cards of one opening in pack order.
+      return pool.query(
+        `SELECT po.id AS opening_id, po.set_id, po.pack_type, po.price, po.created_at,
+          c.id, c.name, c.local_id, c.rarity, c.tier, c.image
+        FROM (
+          SELECT * FROM pack_openings WHERE user_id = $1 ORDER BY id DESC LIMIT 20
+        ) po
+        JOIN pack_opening_cards pc ON pc.opening_id = po.id
+        JOIN cards c ON c.id = pc.card_id
+        ORDER BY po.id DESC, pc.position`,
+        [userResult.rows[0].id]
+      ).then((result) => {
+        // Every row is ONE card. Rows of the same opening are next to each other,
+        // so start a new opening whenever the opening id changes.
+        let openings = [];
+        let current = null;
+
+        for (let row of result.rows) {
+          if (current === null || current.id !== row.opening_id) {
+            current = {
+              id: row.opening_id,
+              setId: row.set_id,
+              packType: row.pack_type,
+              price: row.price,
+              createdAt: row.created_at,
+              cards: []
+            };
+            openings.push(current);
+          }
+
+          // row.image is only the start of the address. Add the quality and file type.
+          let image = null;
+          if (row.image) {
+            image = row.image + "/low.webp";
+          }
+
+          current.cards.push({
+            id: row.id,
+            name: row.name,
+            localId: row.local_id,
+            rarity: row.rarity,
+            tier: row.tier,
+            image: image
+          });
+        }
+
+        res.json(openings);
+      });
+    })
+    .catch((error) => {
+      console.log(error);
+      res.status(500).send("Could not load the pack history");
+    });
 });
 
 

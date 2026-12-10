@@ -9,7 +9,7 @@
     <body>
 
         <nav class="nav-links">
-            <h1 class="logo">MyMarket</h1>
+            <h1 class="logo">Pokemon TCG Marketplace</h1>
 
             <div class="nav-links">
                 <li><a href="/"> Home </a></li>
@@ -20,14 +20,26 @@
                 <li><a href=""> News </a></li>
             </div>
 
+            <!--
+             index.js shows ONE of these two groups, depending on whether you are logged in:
+               logged in:  "Logged in as ..." and the Logout button
+               logged out: the Login and Sign Up buttons
+            -->
             <div class="auth-buttons">
+                <span id="welcome" hidden></span>
+                <button id="logout" hidden> Logout </button>
                 <button id="login"> Login </button>
                 <button id="signup"> Sign Up </button>
             </div>
         </nav>
         
         <main class="posts">
-            <form id="postForm">
+            <!-- Shown to logged out visitors instead of the form below. index.js shows one or the other. -->
+            <p id="loginToPost" hidden>
+                <a href="login.html">Log in</a> or <a href="signup.html">sign up</a> to write a post.
+            </p>
+
+            <form id="postForm" hidden>
 
                 <select id="postType">
                     <option value="post">
@@ -42,6 +54,7 @@
                 <textarea
                     id="content"
                     placeholder="What's on your mind?"
+                    maxlength="500"
                 ></textarea>
 
                 <div id="tradeFields" style="display:none;">
@@ -50,9 +63,19 @@
                         <select id="offerCard"></select>
                     </label>
 
-                    <input type="text" id="wantSearch" placeholder="Search for the card you want...">
-                    <div id="wantResults"></div>
-                    <p id="wantChosen"></p>
+                    <input
+                        type="text"
+                        id="tradeOffer"
+                        placeholder="Cards you're offering"
+                        maxlength="200"
+                    >
+
+                    <input
+                        type="text"
+                        id="tradeWant"
+                        placeholder="Cards you're looking for"
+                        maxlength="200"
+                    >
                 </div>
 
                 <button type="submit">
@@ -63,6 +86,12 @@
 
             <input type="text" id="feedSearch" placeholder="Search posts and trades...">
             <p id="feedMessage"></p>
+            <!-- index.js writes here after you post: "Posted! ..." or a red message if the post could not be saved -->
+            <p id="postNote"></p>
+
+            <!-- The newest posts from everybody, newest first. Your own new post shows up at the top of this list. -->
+            <h2>Recent posts</h2>
+            <p id="noPosts" hidden>No posts yet. Be the first!</p>
             <div id="posts"></div>
 
         </main>

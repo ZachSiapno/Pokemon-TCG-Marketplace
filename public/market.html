@@ -17,14 +17,79 @@
         <a href="/packs">Buy packs</a>
         <a href="/collection">My collection</a>
 
-        <!-- market.js writes into this line: "N sets in N series" when it works, red error text when it doesn't -->
-        <p id="message">Loading sets...</p>
+        <!--
+         SEARCH ALL CARDS (catalog.js)
+         Looks through every card in every set. All the boxes work together: a card has to match every box
+         that is filled in. For example, a name of "greninja" and a rarity tier of "legendary" shows only
+         the legendary Greninja cards.
+         While something is filled in, the results replace the list of sets below. Clear brings the sets back.
+        -->
+        <div id="catalogSearch">
+            <h2>Search all cards</h2>
 
-        <div id="series">
-            <!-- market.js adds one section for each series here, and inside it a box for each set -->
+            <form id="catalogForm">
+                <label>
+                    Name
+                    <input type="text" id="catalogName" placeholder="Type a Pokemon..." autocomplete="off">
+                </label>
+                <label>
+                    Rarity tier
+                    <select id="catalogTier">
+                        <option value="">All tiers</option>
+                        <option value="legendary">Legendary</option>
+                        <option value="ultra">Ultra</option>
+                        <option value="rare">Rare</option>
+                        <option value="uncommon">Uncommon</option>
+                        <option value="common">Common</option>
+                    </select>
+                </label>
+                <label>
+                    Exact rarity
+                    <!-- catalog.js adds one choice for every rarity found in the cards table -->
+                    <select id="catalogRarity">
+                        <option value="">All rarities</option>
+                    </select>
+                </label>
+                <label>
+                    Set
+                    <!-- catalog.js adds one choice for every set that has cards -->
+                    <select id="catalogSet">
+                        <option value="">All sets</option>
+                    </select>
+                </label>
+                <label>
+                    Sort by
+                    <select id="catalogSort">
+                        <option value="name">Name (A to Z)</option>
+                        <option value="rarity">Rarity (highest first)</option>
+                        <option value="set">Set and number</option>
+                    </select>
+                </label>
+                <button type="button" id="catalogClear">Clear</button>
+            </form>
+
+            <!-- "Found 134 cards", "No cards match that search.", or a red error -->
+            <p id="catalogMessage"></p>
+
+            <!-- catalog.js adds one box for each card found -->
+            <div id="catalogGrid"></div>
+
+            <!-- adds the next 60 cards. Only shown when there are more than are on the screen. -->
+            <button type="button" id="catalogMore" hidden>Show more cards</button>
         </div>
 
-        <!-- keep this at the bottom so the message and series elements above exist when the script runs -->
+        <!-- The sets, as before. catalog.js hides this block while a search is going. -->
+        <div id="browse">
+            <!-- market.js writes into this line: "N sets in N series" when it works, red error text when it doesn't -->
+            <p id="message">Loading sets...</p>
+
+            <div id="series">
+                <!-- market.js adds one section for each series here, and inside it a box for each set -->
+            </div>
+        </div>
+
+        <!-- keep these at the bottom so the elements above exist when the scripts run -->
         <script src="/market.js"></script>
+        <script src="/catalog.js"></script>
     </body>
 </html>
