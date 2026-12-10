@@ -58,24 +58,25 @@
                 ></textarea>
 
                 <div id="tradeFields" style="display:none;">
+
                     <label>
-                        Card you're offering (from your collection)
-                        <select id="offerCard"></select>
+                        Card you're offering
                     </label>
 
-                    <input
-                        type="text"
-                        id="tradeOffer"
-                        placeholder="Cards you're offering"
-                        maxlength="200"
-                    >
+                    <select id="offerCard"></select>
 
                     <input
                         type="text"
-                        id="tradeWant"
-                        placeholder="Cards you're looking for"
-                        maxlength="200"
+                        id="wantSearch"
+                        placeholder="Search for the card you want..."
                     >
+
+                    <div id="wantResults"></div>
+
+                    <p id="wantChosen"></p>
+
+                    <div id="tradeSearchResults"></div>
+
                 </div>
 
                 <button type="submit">

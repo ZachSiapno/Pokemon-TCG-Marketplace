@@ -24,6 +24,7 @@ let noPosts = document.getElementById("noPosts");
 
 let me = null;           // who is logged in: { id, username, coins }, or null if nobody
 let wantCardId = null;   // the card picked in the "card you want" search
+let editingTradeId = null;
 
 // Shows a line under the form. Red for a problem, black for good news.
 function showPostNote(text, isError) {
@@ -177,19 +178,30 @@ postForm.addEventListener("submit", async (e) => {
             showPostNote("Pick a card to offer and a card you want.", true);
             return;
         }
-        endpoint = "/trade-posts";
+
         body = {
             content: content.value,
             offerCardId: offerCard.value,
             wantCardId: wantCardId
         };
+
+        if (editingTradeId !== null) {
+            endpoint = `/trade-posts/${editingTradeId}`;
+        } else {
+            endpoint = "/trade-posts";
+        }
     }
 
     showPostNote("", false);
+    let method = "POST";
 
+    if (editingTradeId !== null) {
+        method = "PUT";
+    }
+    
     try {
         const response = await fetch(endpoint, {
-            method: "POST",
+            method,
             headers: {
                 "Content-Type": "application/json"
             },
@@ -210,9 +222,11 @@ postForm.addEventListener("submit", async (e) => {
 
         // It worked: empty the boxes, say so, and reload the list so the new post shows up at the top
         content.value = "";
+        offerCard.selectedIndex = 0;
         wantCardId = null;
         wantChosen.textContent = "";
         wantSearch.value = "";
+        editingTradeId = null;
         showPostNote("Posted! Your post is at the top of Recent posts below.", false);
         loadPosts(feedSearch.value);
     } catch (error) {
@@ -348,8 +362,36 @@ function makePost(post) {
         statusDiv.textContent = "Log in to respond to this trade.";
 
     } else if (post.poster_id === me.id) {
-        statusDiv.textContent = "This is your trade.";
 
+        statusDiv.textContent = "This is your trade. ";
+
+        let editButton = makeText("button", "Edit");
+
+        editButton.addEventListener("click", () => {
+
+            editingTradeId = post.id;
+
+            content.value = post.content;
+
+            offerCard.value = post.offer_card_id;
+            wantCardId = post.want_card_id;
+
+            if (post.post_type === "trade") {
+                wantSearch.value = post.trade_want || "";
+                wantChosen.textContent =
+                    "Looking for: " + post.trade_want;
+            }
+
+            postType.value = "trade";
+            tradeFields.style.display = "block";
+
+            window.scrollTo({
+                top: 0,
+                behavior: "smooth"
+            });
+        });
+
+        statusDiv.appendChild(editButton);
     } else if (post.rejected_by_me) {
         statusDiv.textContent = "You rejected this trade.";
 
