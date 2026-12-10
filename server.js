@@ -943,19 +943,17 @@ app.post("/unfollow", authMiddleware, async (req, res) => {
 
 
 /*
-  POSTS AND TRADE POSTS
+  POSTS AND TRADES
 */
 
-// The longest a post's text may be. The same numbers are in index.html (maxlength) so the page stops typing first.
+// The longest a post's text may be. The same number is in index.html (maxlength) so the page stops typing first.
 let maxPostLength = 500;
-let maxTradeLength = 200;
 
 // Cleans up text sent by the browser.
 // Gives back the text with the spaces at both ends removed, or null if it is not text,
 // is empty (when "required" is true), or is longer than maxLength.
 // If a value is not "required" and was left out, the answer is empty text ("").
 function cleanText(value, maxLength, required) {
-  // an optional value that was left out counts as empty text
   if ((value === undefined || value === null) && !required) {
     return "";
   }
@@ -977,31 +975,97 @@ function cleanText(value, maxLength, required) {
 }
 
 
-// GET /posts
-// The 20 newest posts (normal posts and trade posts together). Anyone can read them.
-// Success: 200 and [{ id, username, content, post_type, trade_offer, trade_want, created_at }, ...]
+// GET /cards-search?q=pika
+// Looks up cards by name so the person making a trade can pick the card they want.
+app.get("/cards-search", async (req, res) => {
+  let q = req.query.q;
+  if (!q || q.length < 2) {
+    return res.json([]);
+  }
+
+  try {
+    let result = await pool.query(
+      `SELECT id, name, local_id, set_id
+      FROM cards
+      WHERE name ILIKE $1
+      ORDER BY name
+      LIMIT 10`,
+      ["%" + q + "%"]
+    );
+    res.json(result.rows);
+  } catch (err) {
+    console.log(err);
+    res.status(500).send("Search failed");
+  }
+});
+
+
+// GET /posts?q=text
+// The feed. If you are logged in, each trade also says if you own the card it wants (i_own_wanted)
+// and if you rejected it (rejected_by_me).
+// Rejected trades are hidden, UNLESS you typed something in the search bar. That is how you find them later.
 app.get("/posts", async (req, res) => {
+  let viewerId = getUserId(req.cookies.token);
+
+  let q = req.query.q;
+  if (!q) {
+    q = "";
+  }
+
   try {
     const data = await pool.query(
-      `
-      SELECT
-        posts.id,
-        users.username,
-        posts.content,
-        posts.post_type,
-        posts.trade_offer,
-        posts.trade_want,
-        posts.created_at
-      FROM posts
-      JOIN users
-      ON posts.user_id = users.id
-      ORDER BY posts.created_at DESC
-      LIMIT 20
-      `
+      `SELECT
+        p.id,
+        p.user_id AS poster_id,
+        u.username,
+        p.content,
+        p.post_type,
+        p.trade_offer,
+        p.trade_want,
+        p.trade_status,
+        p.created_at,
+        p.offer_card_id,
+        p.want_card_id,
+        oc.image AS offer_image,
+        wc.image AS want_image,
+        acc.username AS accepted_by_username,
+        EXISTS (
+          SELECT 1 FROM trade_rejections r
+          WHERE r.post_id = p.id AND r.user_id = $1::int
+        ) AS rejected_by_me,
+        EXISTS (
+          SELECT 1 FROM user_cards uc
+          WHERE uc.user_id = $1::int AND uc.card_id = p.want_card_id
+        ) AS i_own_wanted
+      FROM posts p
+      JOIN users u ON p.user_id = u.id
+      LEFT JOIN users acc ON p.accepted_by = acc.id
+      LEFT JOIN cards oc ON p.offer_card_id = oc.id
+      LEFT JOIN cards wc ON p.want_card_id = wc.id
+      WHERE u.username ILIKE $2
+        OR p.content ILIKE $2
+        OR p.trade_offer ILIKE $2
+        OR p.trade_want ILIKE $2
+      ORDER BY p.created_at DESC
+      LIMIT 50`,
+      [viewerId, "%" + q + "%"]
     );
 
-    res.json(data.rows);
+    let posts = data.rows;
 
+    // The table only keeps the start of the picture address. Add a size and file type.
+    posts = posts.map((post) => {
+      post.offer_image = post.offer_image ? post.offer_image + "/low.webp" : null;
+      post.want_image = post.want_image ? post.want_image + "/low.webp" : null;
+      return post;
+    });
+
+    // No search text: hide the trades this person rejected
+    if (q === "") {
+      posts = posts.filter((post) => !post.rejected_by_me);
+    }
+
+    res.json(posts);
   } catch (err) {
     console.log(err);
     res.sendStatus(500);
@@ -1009,10 +1073,8 @@ app.get("/posts", async (req, res) => {
 });
 
 
-
 // POST /posts
-// Make a normal post.
-// The poster is the logged in user (req.userId from authMiddleware), never an id sent in the body.
+// Make a normal post. The poster is the logged in user (req.userId), never an id sent in the body.
 // Success: 201 and { id }. Errors: 400 (empty or too long), 403 (not logged in), 500
 app.post("/posts", authMiddleware, async (req, res) => {
   const content = cleanText(req.body ? req.body.content : undefined, maxPostLength, true);
@@ -1037,47 +1099,227 @@ app.post("/posts", authMiddleware, async (req, res) => {
 });
 
 
-
-// POST /trade-posts
-// Make a trade post. Body: { content: "Anyone?", tradeOffer: "Charizard", tradeWant: "Pikachu" }
-// Like /posts, the poster is the logged in user. (It used to be a userId in the body,
-// which meant anyone, even someone not logged in, could post as any user.)
-// The offer and the want are optional text (up to maxTradeLength characters each).
+// POST /trade-posts   Body: { content, offerCardId, wantCardId }
+// The card names are saved in the old text columns (trade_offer / trade_want),
+// so the profile page and the search still work.
 app.post("/trade-posts", authMiddleware, async (req, res) => {
   const body = req.body || {};
-
   const content = cleanText(body.content, maxPostLength, true);
-  const tradeOffer = cleanText(body.tradeOffer, maxTradeLength, false);
-  const tradeWant = cleanText(body.tradeWant, maxTradeLength, false);
+  const offerCardId = body.offerCardId;
+  const wantCardId = body.wantCardId;
 
   if (content === null) {
     return res.status(400).send("Write something first (up to " + maxPostLength + " characters)");
   }
-  if (tradeOffer === null || tradeWant === null) {
-    return res.status(400).send("The offer and the want can each be up to " + maxTradeLength + " characters");
+  if (typeof offerCardId !== "string" || typeof wantCardId !== "string" || offerCardId === wantCardId) {
+    return res.status(400).send("Pick two different cards");
   }
 
   try {
+    // You can only offer a card you really own
+    let owned = await pool.query(
+      "SELECT 1 FROM user_cards WHERE user_id = $1 AND card_id = $2 LIMIT 1",
+      [req.userId, offerCardId]
+    );
+    if (owned.rows.length === 0) {
+      return res.status(400).send("You do not own the card you are offering");
+    }
+
+    let cardRows = await pool.query(
+      "SELECT id, name FROM cards WHERE id = ANY($1)",
+      [[offerCardId, wantCardId]]
+    );
+    let names = {};
+    for (let row of cardRows.rows) {
+      names[row.id] = row.name;
+    }
+    if (!names[offerCardId] || !names[wantCardId]) {
+      return res.status(400).send("Unknown card");
+    }
+
     const result = await pool.query(
-      `
-      INSERT INTO posts
-      (
-        user_id,
-        post_type,
-        content,
-        trade_offer,
-        trade_want
-      )
-      VALUES ($1, 'trade', $2, $3, $4)
-      RETURNING id
-      `,
-      [req.userId, content, tradeOffer, tradeWant]
+      `INSERT INTO posts (user_id, post_type, content, trade_offer, trade_want, offer_card_id, want_card_id)
+      VALUES ($1, 'trade', $2, $3, $4, $5, $6)
+      RETURNING id`,
+      [req.userId, content, names[offerCardId], names[wantCardId], offerCardId, wantCardId]
     );
 
     res.status(201).json({ id: result.rows[0].id });
   } catch (err) {
     console.log(err);
     res.status(500).send("Could not save the trade post");
+  }
+});
+
+
+
+app.put("/trade-posts/:id", authMiddleware, async (req, res) => {
+    let postId = Number(req.params.id);
+
+    let {
+        content,
+        offerCardId,
+        wantCardId
+    } = req.body;
+
+    let owned = await pool.query(
+        "SELECT 1 FROM user_cards WHERE user_id = $1 AND card_id = $2 LIMIT 1",
+        [req.userId, offerCardId]
+    );
+
+    if (owned.rows.length === 0) {
+        return res.status(400).send(
+            "You do not own the card you are offering"
+        );
+    }
+    
+    try {
+
+        let cardRows = await pool.query(
+            "SELECT id, name FROM cards WHERE id = ANY($1)",
+            [[offerCardId, wantCardId]]
+        );
+
+        let names = {};
+
+        for (let row of cardRows.rows) {
+            names[row.id] = row.name;
+        }
+        console.log({
+            offerCardId,
+            wantCardId,
+            offerName: names[offerCardId],
+            wantName: names[wantCardId]
+        });
+        let result = await pool.query(
+            `
+            UPDATE posts
+            SET
+                content = $1,
+                trade_offer = $2,
+                trade_want = $3,
+                offer_card_id = $4,
+                want_card_id = $5
+            WHERE
+                id = $6
+                AND user_id = $7
+                AND post_type = 'trade'
+                AND trade_status = 'open'
+            RETURNING *
+            `,
+            [
+                content,
+                names[offerCardId],
+                names[wantCardId],
+                offerCardId,
+                wantCardId,
+                postId,
+                req.userId
+            ]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).send("Trade not found");
+        }
+
+        res.sendStatus(200);
+
+    } catch (error) {
+        console.log(error);
+        res.sendStatus(500);
+    }
+});
+
+
+
+// POST /trades/:id/reject
+// Hides this trade for the logged in person ONLY. Nothing is deleted, so everyone else still sees it.
+app.post("/trades/:id/reject", authMiddleware, async (req, res) => {
+  let postId = Number(req.params.id);
+
+  try {
+    await pool.query(
+      `INSERT INTO trade_rejections (post_id, user_id)
+      SELECT id, $2 FROM posts WHERE id = $1 AND post_type = 'trade'
+      ON CONFLICT DO NOTHING`,
+      [postId, req.userId]
+    );
+    res.json({ message: "Rejected" });
+  } catch (err) {
+    console.log(err);
+    res.status(500).send("Could not reject the trade");
+  }
+});
+
+
+// POST /trades/:id/accept
+// One transaction: either the whole swap happens or none of it does.
+app.post("/trades/:id/accept", authMiddleware, async (req, res) => {
+  let postId = Number(req.params.id);
+
+  let client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    // FOR UPDATE locks this trade so two people cannot accept it at the same time
+    let tradeResult = await client.query(
+      `SELECT id, user_id, offer_card_id, want_card_id
+      FROM posts
+      WHERE id = $1 AND post_type = 'trade' AND trade_status = 'open'
+      FOR UPDATE`,
+      [postId]
+    );
+    let trade = tradeResult.rows[0];
+
+    if (!trade || !trade.offer_card_id || !trade.want_card_id) {
+      await client.query("ROLLBACK");
+      return res.status(404).send("This trade is not available");
+    }
+    if (trade.user_id === req.userId) {
+      await client.query("ROLLBACK");
+      return res.status(400).send("You cannot accept your own trade");
+    }
+
+    let mine = await client.query(
+      "SELECT id FROM user_cards WHERE user_id = $1 AND card_id = $2 LIMIT 1",
+      [req.userId, trade.want_card_id]
+    );
+    if (mine.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(400).send("You do not own the card they want");
+    }
+
+    let theirs = await client.query(
+      "SELECT id FROM user_cards WHERE user_id = $1 AND card_id = $2 LIMIT 1",
+      [trade.user_id, trade.offer_card_id]
+    );
+    if (theirs.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(400).send("The poster no longer owns the offered card");
+    }
+
+    // The swap: each card row now belongs to the other person
+    await client.query("UPDATE user_cards SET user_id = $1 WHERE id = $2", [req.userId, theirs.rows[0].id]);
+    await client.query("UPDATE user_cards SET user_id = $1 WHERE id = $2", [trade.user_id, mine.rows[0].id]);
+
+    await client.query(
+      `UPDATE posts SET trade_status = 'completed', accepted_by = $1, accepted_at = NOW() WHERE id = $2`,
+      [req.userId, postId]
+    );
+
+    await client.query("COMMIT");
+    res.json({ message: "Trade completed" });
+  } catch (err) {
+    console.log(err);
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackError) {
+      console.log(rollbackError);
+    }
+    res.status(500).send("Could not complete the trade");
+  } finally {
+    client.release();
   }
 });
 

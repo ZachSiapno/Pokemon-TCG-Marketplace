@@ -59,19 +59,24 @@
 
                 <div id="tradeFields" style="display:none;">
 
-                    <input
-                        type="text"
-                        id="tradeOffer"
-                        placeholder="Cards you're offering"
-                        maxlength="200"
-                    >
+                    <label>
+                        Card you're offering
+                    </label>
+
+                    <select id="offerCard"></select>
 
                     <input
                         type="text"
-                        id="tradeWant"
-                        placeholder="Cards you're looking for"
-                        maxlength="200"
+                        id="wantSearch"
+                        placeholder="Search for the card you want..."
                     >
+
+                    <div id="wantResults"></div>
+
+                    <p id="wantChosen"></p>
+
+                    <div id="tradeSearchResults"></div>
+
                 </div>
 
                 <button type="submit">
@@ -80,6 +85,8 @@
 
             </form>
 
+            <input type="text" id="feedSearch" placeholder="Search posts and trades...">
+            <p id="feedMessage"></p>
             <!-- index.js writes here after you post: "Posted! ..." or a red message if the post could not be saved -->
             <p id="postNote"></p>
 

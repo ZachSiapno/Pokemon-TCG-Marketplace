@@ -1,5 +1,6 @@
 const username =
-    new URLSearchParams(window.location.search).get("user") || sessionStorage.getItem("username");
+    new URLSearchParams(window.location.search).get("user") ||
+    sessionStorage.getItem("username");
 
 const name = document.getElementById("name");
 const followers = document.getElementById("followers");
@@ -161,44 +162,6 @@ tradesTab.addEventListener("click", async () => {
         tradePostsContainer.textContent = "Failed to load trade posts.";
     }
 });
-
-// Makes the box for one trade post and gives it back.
-// textContent is used for everything a player typed, so text like <b> or <img ...> is shown as plain text
-// and is never run as HTML. (innerHTML would run it.)
-function makeTradePost(post) {
-    const postDiv = document.createElement("div");
-    postDiv.classList.add("trade-post");
-
-    const heading = document.createElement("h3");
-    heading.textContent = "Trade Request";
-    postDiv.appendChild(heading);
-
-    const text = document.createElement("p");
-    text.textContent = post.content;
-    postDiv.appendChild(text);
-
-    const offerLabel = document.createElement("strong");
-    offerLabel.textContent = "Offering:";
-    postDiv.appendChild(offerLabel);
-
-    const offer = document.createElement("p");
-    offer.textContent = post.trade_offer || "Nothing listed";
-    postDiv.appendChild(offer);
-
-    const wantLabel = document.createElement("strong");
-    wantLabel.textContent = "Looking For:";
-    postDiv.appendChild(wantLabel);
-
-    const want = document.createElement("p");
-    want.textContent = post.trade_want || "Nothing listed";
-    postDiv.appendChild(want);
-
-    const when = document.createElement("small");
-    when.textContent = new Date(post.created_at).toLocaleString();
-    postDiv.appendChild(when);
-
-    return postDiv;
-}
 
 
 // ---------- the collection preview ----------
