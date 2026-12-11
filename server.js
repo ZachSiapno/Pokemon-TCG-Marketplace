@@ -1321,18 +1321,30 @@ app.get("/users/:username/trades", async (req, res) => {
   try {
     const result = await pool.query(
       `
-      SELECT p.*
+      SELECT p.*,
+             oc.image AS offer_image,
+             wc.image AS want_image
       FROM posts p
       JOIN users u
           ON p.user_id = u.id
+      LEFT JOIN cards oc
+          ON p.offer_card_id = oc.id
+      LEFT JOIN cards wc
+          ON p.want_card_id = wc.id
       WHERE u.username = $1
       AND p.post_type = 'trade'
       ORDER BY p.created_at DESC
       `,
       [username]
     );
+    // The table only keeps the start of the picture address. Add a size and file type (same as /posts does).
+    const trades = result.rows.map((post) => {
+      post.offer_image = post.offer_image ? post.offer_image + "/low.webp" : null;
+      post.want_image = post.want_image ? post.want_image + "/low.webp" : null;
+      return post;
+    });
 
-    res.json(result.rows);
+    res.json(trades);
   } catch (err) {
     console.log(err);
     res.status(500).send("Could not load the trades");
