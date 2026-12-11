@@ -546,3 +546,22 @@ button:disabled {
         animation: none;
     }
 }
+
+/* The Buy history link is a link (not a button) that is styled to match the Close button */
+.button-link {
+    padding: 10px 22px;
+    background: transparent;
+    border: 2px solid #c9d6ea;
+    border-radius: 999px;
+    color: var(--white);
+    font-size: 0.95rem;
+    font-weight: 700;
+    line-height: normal;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.button-link:hover {
+    background: rgba(255, 255, 255, 0.15);
+    text-decoration: none;
+}

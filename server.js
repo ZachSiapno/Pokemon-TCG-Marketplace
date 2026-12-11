@@ -1789,6 +1789,30 @@ app.get("/users/:username/packs", (req, res) => {
     });
 });
 
+// GET /history
+// A shortcut to the logged in player's Buy history. Any page can link to /history without knowing the name.
+// It looks at the login cookie, finds the player's name, and sends the browser on to
+// their profile with the Buy history tab already open: profile.html?user=zach&tab=history
+// Nobody logged in: send them to the login page instead.
+app.get("/history", (req, res) => {
+  let userId = getUserId(req.cookies.token);
+
+  if (userId === null) {
+    return res.redirect("/login.html");
+  }
+
+  pool.query("SELECT username FROM users WHERE id = $1", [userId])
+    .then((result) => {
+      if (result.rows.length === 0) {
+        return res.redirect("/login.html");
+      }
+      res.redirect("/profile.html?user=" + encodeURIComponent(result.rows[0].username) + "&tab=history");
+    })
+    .catch((error) => {
+      console.log(error);
+      res.status(500).send("Could not open your history");
+    });
+});
 
 
 app.listen(port, hostname, () => {
