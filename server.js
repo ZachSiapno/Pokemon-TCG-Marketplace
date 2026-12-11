@@ -1,7 +1,14 @@
 let express = require("express");
 let axios = require("axios");
 let { Pool } = require("pg");
-let env = require("./env.json");
+// On your own computer the settings come from env.json. On Render there is no env.json (it is not in git),
+// so we start with an empty object and read the settings from Render's environment variables instead.
+let env = {};
+try {
+  env = require("./env.json");
+} catch (err) {
+  console.log("No env.json found, using environment variables");
+}
 /* New inputs added to use for authentication based on the class notes. https://www.cs.drexel.edu/~nkl43/cs375/readings/5a_auth/ */
 let cookieParser = require("cookie-parser");
 let argon2 = require("argon2");
@@ -9,15 +16,18 @@ let crypto = require("crypto");
 
 /* Stripe (buying coins). The secret key comes from env.json, never from the code itself. */
 let stripe = null;
-if (env.stripeSecretKey) {
-  stripe = require("stripe")(env.stripeSecretKey);
+let stripeSecretKey = env.stripeSecretKey || process.env.STRIPE_SECRET_KEY;
+let stripeWebhookSecret = env.stripeWebhookSecret || process.env.STRIPE_WEBHOOK_SECRET;
+if (stripeSecretKey) {
+  stripe = require("stripe")(stripeSecretKey);
 } else {
   // Without a key the rest of the site still works; only buying coins is turned off.
   console.log("No stripeSecretKey in env.json, so buying coins is turned off");
 }
 
-let hostname = "localhost";
-let port = 3000;
+// Render gives us a PORT and needs us to listen on 0.0.0.0. On your own computer it stays localhost:3000.
+let port = process.env.PORT || 3000;
+let hostname = process.env.PORT ? "0.0.0.0" : "localhost";
 let app = express();
 
 //app.use(express.urlencoded({ extended: true }));
@@ -33,7 +43,15 @@ app.use(cookieParser());   // lets us read cookies with req.cookies
 
 app.use(express.static("public"));
 
-let pool = new Pool(env);
+// On Render the database is one address (DATABASE_URL). On your own computer it is the settings in env.json.
+let poolSettings = env;
+if (process.env.DATABASE_URL) {
+  poolSettings = {
+    connectionString: process.env.DATABASE_URL,
+    ssl: { rejectUnauthorized: false }   // Render's database wants an encrypted connection
+  };
+}
+let pool = new Pool(poolSettings);
 pool.connect().then(() => {
   console.log("Connected to database");
 });
@@ -1559,7 +1577,8 @@ let coinPacks = {
 
 // Where Stripe sends the player back to. On a real website, put "siteUrl" in env.json
 // (for example "https://our-app.onrender.com"). On your own computer it is localhost.
-let siteUrl = env.siteUrl || `http://${hostname}:${port}`;
+// RENDER_EXTERNAL_URL is filled in by Render itself (your https://....onrender.com address).
+let siteUrl = env.siteUrl || process.env.SITE_URL || process.env.RENDER_EXTERNAL_URL || `http://${hostname}:${port}`;
 
 
 // GET /coins
@@ -1661,7 +1680,7 @@ app.post("/coins/checkout", authMiddleware, (req, res) => {
 // We answer 400 for a fake or damaged message, and 500 if our database failed
 // (Stripe tries again later after a 500, which is what we want).
 app.post("/stripe/webhook", express.raw({ type: "application/json" }), async (req, res) => {
-  if (stripe === null || !env.stripeWebhookSecret) {
+  if (stripe === null || !stripeWebhookSecret) {
     return res.status(500).send("Webhooks are not set up on this server");
   }
 
@@ -1671,7 +1690,7 @@ app.post("/stripe/webhook", express.raw({ type: "application/json" }), async (re
     event = stripe.webhooks.constructEvent(
       req.body,
       req.headers["stripe-signature"],
-      env.stripeWebhookSecret
+      stripeWebhookSecret
     );
   } catch (error) {
     console.log("Bad webhook signature:", error.message);
