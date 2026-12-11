@@ -14,7 +14,12 @@ How we do it:
 
 let axios = require("axios");
 let { Pool } = require("pg");
-let env = require("./env.json");
+let env = {};
+try {
+    env = require("./env.json");
+} catch (err) {
+    // no env.json, so DATABASE_URL below is used
+}
 
 let tcgdexUrl = "https://api.tcgdex.net/v2/en";
 
@@ -36,7 +41,12 @@ let retryWaitMs = 5000;   // wait before the 2nd try. It doubles each time: 5s, 
 // requests. Wait a few minutes and run the script again.
 let maxFailsInARow = 5;
 
-let pool = new Pool(env);
+// To fill the database on Render from your own computer, run:  DATABASE_URL="<the external url>" node importCards.js
+let poolSettings = env;
+if (process.env.DATABASE_URL) {
+    poolSettings = { connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } };
+}
+let pool = new Pool(poolSettings);
 
 // Wait for a number of milliseconds.
 // "await pause(100)" below means "stop here for 100 milliseconds, then keep going".
