@@ -375,6 +375,82 @@ function showSetNamesInHistory() {
 }
 
 
+// Makes the box for one trade post and gives it back.
+// textContent is used for everything a player typed, so text like <b> or <img ...> is shown as plain text
+// and is never run as HTML. (innerHTML would run it.)
+function makeTradePost(post) {
+    const postDiv = document.createElement("div");
+    postDiv.classList.add("trade-post");
+
+    const heading = document.createElement("h3");
+    heading.textContent = "Trade Request";
+    postDiv.appendChild(heading);
+
+    const text = document.createElement("p");
+    text.textContent = post.content;
+    postDiv.appendChild(text);
+
+    // the two cards, each with its picture (same look as the home feed)
+    postDiv.appendChild(makeCardBox("Offering:", post.trade_offer, post.offer_card_id, post.offer_image));
+    postDiv.appendChild(makeCardBox("Looking For:", post.trade_want, post.want_card_id, post.want_image));
+
+    // is the trade still waiting for someone, or has it been accepted?
+    const status = document.createElement("p");
+    if (post.trade_status === "completed") {
+        status.textContent = "Status: Completed";
+    } else {
+        status.textContent = "Status: Open";
+    }
+    postDiv.appendChild(status);
+
+    const when = document.createElement("small");
+    when.textContent = new Date(post.created_at).toLocaleString();
+    postDiv.appendChild(when);
+
+    return postDiv;
+}
+
+
+// Makes one "Offering:" or "Looking For:" box: the label, the card picture (a link to the card page) and the card name.
+// An old trade with no real card behind it has no id, so it only shows the name.
+function makeCardBox(label, name, cardId, image) {
+    const box = document.createElement("div");
+
+    const labelText = document.createElement("strong");
+    labelText.textContent = label;
+    box.appendChild(labelText);
+
+    if (!cardId) {
+        const plain = document.createElement("p");
+        plain.textContent = name || "Nothing listed";
+        box.appendChild(plain);
+        return box;
+    }
+
+    const link = document.createElement("a");
+    link.href = "/card/" + encodeURIComponent(cardId);
+
+    if (image) {
+        const picture = document.createElement("img");
+        picture.src = image;
+        picture.alt = name;
+        picture.style.height = "150px";
+        picture.style.display = "block";
+        // if the picture does not load, the name below is still there
+        picture.addEventListener("error", () => {
+            picture.remove();
+        });
+        link.appendChild(picture);
+    }
+
+    const nameText = document.createElement("span");
+    nameText.textContent = name;
+    link.appendChild(nameText);
+
+    box.appendChild(link);
+    return box;
+}
+
 // ---------- start ----------
 
 // A link can ask for another tab with ?tab=history or ?tab=trades
