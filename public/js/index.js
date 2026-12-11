@@ -12,10 +12,23 @@ let postType = document.getElementById("postType");
 let tradeFields = document.getElementById("tradeFields");
 let postNote = document.getElementById("postNote");
 
-let offerCard = document.getElementById("offerCard");
-let wantSearch = document.getElementById("wantSearch");
-let wantResults = document.getElementById("wantResults");
+// the two card pickers of a trade post
+let offerChosen = document.getElementById("offerChosen");
+let offerToggle = document.getElementById("offerToggle");
+let offerPicker = document.getElementById("offerPicker");
+let offerSearch = document.getElementById("offerSearch");
+let offerMessage = document.getElementById("offerMessage");
+let offerGrid = document.getElementById("offerGrid");
+
 let wantChosen = document.getElementById("wantChosen");
+let wantToggle = document.getElementById("wantToggle");
+let wantPicker = document.getElementById("wantPicker");
+let wantSearch = document.getElementById("wantSearch");
+let wantTier = document.getElementById("wantTier");
+let wantSet = document.getElementById("wantSet");
+let wantMessage = document.getElementById("wantMessage");
+let wantGrid = document.getElementById("wantGrid");
+let wantMore = document.getElementById("wantMore");
 
 let feedSearch = document.getElementById("feedSearch");
 let feedMessage = document.getElementById("feedMessage");
@@ -23,7 +36,8 @@ let postsDiv = document.getElementById("posts");
 let noPosts = document.getElementById("noPosts");
 
 let me = null;           // who is logged in: { id, username, coins }, or null if nobody
-let wantCardId = null;   // the card picked in the "card you want" search
+let offerCardId = null;  // the card picked in "Card you're offering" (one of your own cards)
+let wantCardId = null;   // the card picked in "Card you want"
 let editingTradeId = null;
 
 // Shows a line under the form. Red for a problem, black for good news.
@@ -119,46 +133,317 @@ postType.addEventListener("change", () => {
     }
 });
 
-// Fill the "offering" dropdown with the cards the logged in player owns
-function loadMyCards() {
-    fetch(`/users/${encodeURIComponent(me.username)}/collection`).then(async (response) => {
-        let data = await response.json();
+// ---------- picking the cards for a trade ----------
+//
+// A trade post has two cards: one you offer (picked from the cards you own) and one you want (searched in
+// the whole card catalog). Both are picked from a GRID OF CARD PICTURES, so you see what the card looks like.
+// Every card in the catalog is one exact printing (its own id), so picking a picture picks exactly that card.
+// The page keeps the picked cards in offerCardId and wantCardId. Those two ids are what get sent to the server.
 
-        for (let card of data.cards) {
-            let option = document.createElement("option");
-            option.value = card.id;
-            option.textContent = `${card.name} (${card.setId} #${card.localId})`;
-            offerCard.appendChild(option);
+let myCards = [];       // every card the logged in player owns (filled by loadMyCards)
+let setNameOf = {};     // a set's id -> its real name, like setNameOf["xy3"] = "Furious Fists" (filled by loadSetNames)
+
+// The name to show for a set. Until the names have loaded (or if TCGdex is down) this is just the id.
+function setLabel(setId) {
+    return setNameOf[setId] || setId;
+}
+
+// Gets the set names from the server (GET /sets) and swaps them in everywhere a set id is already showing.
+// If it fails (it needs TCGdex), the ids just stay. Everything still works.
+function loadSetNames() {
+    fetch("/sets").then(async (response) => {
+        if (!response.ok) {
+            return;
+        }
+        let sets = await response.json();
+        for (let set of sets) {
+            setNameOf[set.id] = set.name;
+        }
+        // every place that shows a set has data-set="the id" on it
+        for (let element of document.querySelectorAll("[data-set]")) {
+            element.textContent = setLabel(element.dataset.set);
         }
     }).catch((error) => {
         console.log(error);
     });
 }
 
-// Every time something is typed in "card you want", look up matching cards
-wantSearch.addEventListener("input", () => {
-    fetch("/cards-search?q=" + encodeURIComponent(wantSearch.value)).then(async (response) => {
-        let cards = await response.json();
-
-        wantResults.textContent = "";
-        for (let card of cards) {
-            let button = document.createElement("button");
-            button.type = "button";
-            button.textContent = `${card.name} (${card.set_id} #${card.local_id})`;
-
-            // clicking a result picks that card
-            button.addEventListener("click", () => {
-                wantCardId = card.id;
-                wantChosen.textContent = "Looking for: " + button.textContent;
-                wantResults.textContent = "";
-            });
-
-            wantResults.appendChild(button);
+// Fills the "Any set" dropdown with the sets that really are in our cards table (GET /catalog/filters)
+function loadSetFilter() {
+    fetch("/catalog/filters").then(async (response) => {
+        if (!response.ok) {
+            return;
+        }
+        let filters = await response.json();
+        for (let item of filters.sets) {
+            let option = document.createElement("option");
+            option.value = item.id;
+            option.dataset.set = item.id;     // loadSetNames() swaps in the real name later
+            option.textContent = setLabel(item.id);
+            wantSet.appendChild(option);
         }
     }).catch((error) => {
         console.log(error);
     });
+}
+
+// Makes one card in a grid: the picture, with the name, the set and number, and the rarity under it.
+// The border color shows the rarity (data-tier). Clicking it calls onPick(card).
+// If the picture is missing or does not load, the name is shown instead.
+function makeCardTile(card, onPick) {
+    let tile = document.createElement("button");
+    tile.type = "button";
+    tile.className = "card-tile";
+    tile.dataset.tier = card.tier;
+
+    let nameBox = document.createElement("div");
+    nameBox.className = "tile-name";
+    nameBox.textContent = card.name;
+
+    if (card.image) {
+        let picture = document.createElement("img");
+        picture.src = card.image;
+        picture.alt = card.name;
+        // if the picture does not load, take it away (the name is always shown under it anyway)
+        picture.addEventListener("error", () => {
+            picture.remove();
+        });
+        tile.appendChild(picture);
+    }
+
+    tile.appendChild(nameBox);
+
+    // "Furious Fists #72". The set name is its own span, so loadSetNames() can swap in the real name later.
+    let where = document.createElement("div");
+    where.className = "tile-where";
+    let setSpan = document.createElement("span");
+    setSpan.dataset.set = card.setId;
+    setSpan.textContent = setLabel(card.setId);
+    where.append(setSpan, " #" + card.localId);
+    tile.appendChild(where);
+
+    let rarity = document.createElement("div");
+    rarity.className = "tile-rarity";
+    rarity.textContent = card.rarity || card.tier;
+    tile.appendChild(rarity);
+
+    tile.addEventListener("click", () => {
+        onPick(card);
+    });
+    return tile;
+}
+
+// Shows the card that was picked (a small picture and its name) in the "picked so far" box.
+// Give it null to show "No card picked yet."
+// card is { name, image, setId, localId }. setId and localId may be missing (when editing a trade).
+function showChosenCard(box, card) {
+    box.textContent = "";
+
+    if (card === null) {
+        box.textContent = "No card picked yet.";
+        return;
+    }
+
+    if (card.image) {
+        let picture = document.createElement("img");
+        picture.src = card.image;
+        picture.alt = card.name;
+        picture.addEventListener("error", () => {
+            picture.remove();
+        });
+        box.appendChild(picture);
+    }
+
+    let text = document.createElement("span");
+    text.textContent = card.name;
+    box.appendChild(text);
+
+    if (card.setId) {
+        let where = document.createElement("small");
+        let setSpan = document.createElement("span");
+        setSpan.dataset.set = card.setId;
+        setSpan.textContent = setLabel(card.setId);
+        where.append(setSpan, " #" + card.localId);
+        box.appendChild(where);
+    }
+}
+
+// Clears both pickers back to "No card picked yet." (used after a post is saved)
+function clearPickedCards() {
+    offerCardId = null;
+    wantCardId = null;
+    showChosenCard(offerChosen, null);
+    showChosenCard(wantChosen, null);
+    offerPicker.hidden = true;
+    wantPicker.hidden = true;
+    offerToggle.textContent = "Pick from my cards";
+    wantToggle.textContent = "Search for a card";
+    offerSearch.value = "";
+    wantSearch.value = "";
+    wantTier.value = "";
+    wantSet.value = "";
+    wantGrid.textContent = "";
+    wantMessage.textContent = "Type a card name to see the matching cards.";
+    wantMore.hidden = true;
+}
+
+// ----- the card you are OFFERING: picked from the cards you own -----
+
+// Gets the cards the logged in player owns (the same list as their collection page)
+function loadMyCards() {
+    fetch(`/users/${encodeURIComponent(me.username)}/collection`).then(async (response) => {
+        let data = await response.json();
+        myCards = data.cards;
+        showMyCards();
+    }).catch((error) => {
+        console.log(error);
+    });
+}
+
+// Draws the grid of your cards that match what is typed in the filter box (all of them if it is empty).
+// Only the first 60 are drawn, so the page stays quick. Typing narrows the list down.
+function showMyCards() {
+    let typed = offerSearch.value.trim().toLowerCase();
+
+    let matches = [];
+    for (let card of myCards) {
+        if (card.name.toLowerCase().includes(typed)) {
+            matches.push(card);
+        }
+    }
+
+    offerGrid.textContent = "";
+    for (let card of matches.slice(0, 60)) {
+        offerGrid.appendChild(makeCardTile(card, (picked) => {
+            offerCardId = picked.id;
+            showChosenCard(offerChosen, picked);
+            offerPicker.hidden = true;
+            offerToggle.textContent = "Change card";
+        }));
+    }
+
+    if (myCards.length === 0) {
+        offerMessage.textContent = "You don't own any cards yet. Buy a pack first.";
+    } else if (matches.length === 0) {
+        offerMessage.textContent = "None of your cards match.";
+    } else if (matches.length > 60) {
+        offerMessage.textContent = "Showing 60 of your " + matches.length + " matching cards. Type to narrow it down.";
+    } else {
+        offerMessage.textContent = "";
+    }
+}
+
+// The button opens and closes the picker
+offerToggle.addEventListener("click", () => {
+    offerPicker.hidden = !offerPicker.hidden;
 });
+
+offerSearch.addEventListener("input", showMyCards);
+
+// ----- the card you WANT: searched in every card of the catalog -----
+
+let wantPage = 1;            // which batch of 60 cards is the newest one shown
+let wantSearchNumber = 0;    // counts searches, so a slow old answer can't replace a newer one
+let wantTimer = null;        // the "wait until typing stops" timer
+
+// Asks the server for cards matching the search box and the two dropdowns (GET /catalog/cards).
+// page 1 starts a new search. Higher pages add the next 60 cards under the ones already shown.
+function searchWantCards(page) {
+    let name = wantSearch.value.trim();
+
+    // Nothing to search for yet. Searching with no words at all would just list every card.
+    if (name.length < 2 && wantTier.value === "" && wantSet.value === "") {
+        wantSearchNumber++;
+        wantGrid.textContent = "";
+        wantMore.hidden = true;
+        wantMessage.textContent = "Type a card name to see the matching cards.";
+        return;
+    }
+
+    wantSearchNumber++;
+    let thisSearch = wantSearchNumber;
+    wantPage = page;
+
+    let query = "?page=" + page;
+    if (name.length >= 2) {
+        query += "&name=" + encodeURIComponent(name);
+    }
+    if (wantTier.value !== "") {
+        query += "&tier=" + encodeURIComponent(wantTier.value);
+    }
+    if (wantSet.value !== "") {
+        query += "&set=" + encodeURIComponent(wantSet.value);
+    }
+
+    fetch("/catalog/cards" + query).then(async (response) => {
+        // a newer search was started while this one was loading, so ignore this answer
+        if (thisSearch !== wantSearchNumber) {
+            return;
+        }
+        if (!response.ok) {
+            wantMessage.textContent = "Could not search the cards.";
+            return;
+        }
+        let data = await response.json();
+
+        if (page === 1) {
+            wantGrid.textContent = "";
+        }
+
+        for (let card of data.cards) {
+            wantGrid.appendChild(makeCardTile(card, (picked) => {
+                wantCardId = picked.id;
+                showChosenCard(wantChosen, picked);
+                wantPicker.hidden = true;
+                wantToggle.textContent = "Change card";
+            }));
+        }
+
+        let shown = wantGrid.children.length;
+        if (data.total === 0) {
+            wantMessage.textContent = "No cards found.";
+        } else {
+            wantMessage.textContent = "Showing " + shown + " of " + data.total + " cards.";
+        }
+        wantMore.hidden = shown >= data.total;
+    }).catch((error) => {
+        console.log(error);
+        if (thisSearch === wantSearchNumber) {
+            wantMessage.textContent = "Could not search the cards.";
+        }
+    });
+}
+
+// The button opens and closes the picker
+wantToggle.addEventListener("click", () => {
+    wantPicker.hidden = !wantPicker.hidden;
+    if (!wantPicker.hidden) {
+        wantSearch.focus();
+    }
+});
+
+// Typing searches after a short pause (so it does not search for every single letter)
+wantSearch.addEventListener("input", () => {
+    clearTimeout(wantTimer);
+    wantTimer = setTimeout(() => {
+        searchWantCards(1);
+    }, 300);
+});
+
+// Changing a dropdown searches right away
+wantTier.addEventListener("change", () => {
+    searchWantCards(1);
+});
+wantSet.addEventListener("change", () => {
+    searchWantCards(1);
+});
+
+wantMore.addEventListener("click", () => {
+    searchWantCards(wantPage + 1);
+});
+
+loadSetNames();
+loadSetFilter();
 
 // When the form is sent: save the post on the server, then show the newest posts again
 postForm.addEventListener("submit", async (e) => {
@@ -174,14 +459,14 @@ postForm.addEventListener("submit", async (e) => {
     let body = { content: content.value };
 
     if (postType.value === "trade") {
-        if (!offerCard.value || !wantCardId) {
+        if (!offerCardId || !wantCardId) {
             showPostNote("Pick a card to offer and a card you want.", true);
             return;
         }
 
         body = {
             content: content.value,
-            offerCardId: offerCard.value,
+            offerCardId: offerCardId,
             wantCardId: wantCardId
         };
 
@@ -222,10 +507,7 @@ postForm.addEventListener("submit", async (e) => {
 
         // It worked: empty the boxes, say so, and reload the list so the new post shows up at the top
         content.value = "";
-        offerCard.selectedIndex = 0;
-        wantCardId = null;
-        wantChosen.textContent = "";
-        wantSearch.value = "";
+        clearPickedCards();
         editingTradeId = null;
         showPostNote("Posted! Your post is at the top of Recent posts below.", false);
         loadPosts(feedSearch.value);
@@ -329,8 +611,19 @@ async function respondToTrade(postId, action) {
 function makePost(post) {
     let postDiv = document.createElement("div");
 
-    postDiv.appendChild(makeText("h3", post.username));
-    postDiv.appendChild(makeText("p", post.content));
+    // who wrote it
+    // The name is a link to that player's profile (profile.html?user=name).
+    // encodeURIComponent makes the name safe to put in an address, and textContent keeps it plain text.
+    let who = document.createElement("h3");
+    let nameLink = document.createElement("a");
+    nameLink.href = "profile.html?user=" + encodeURIComponent(post.username);
+    nameLink.textContent = post.username;
+    who.appendChild(nameLink);
+    postDiv.appendChild(who);
+    // what they wrote
+    let text = document.createElement("p");
+    text.textContent = post.content;
+    postDiv.appendChild(text);
 
     // a trade post also shows the card offered and the card wanted
     if (post.post_type === "trade") {
@@ -373,14 +666,13 @@ function makePost(post) {
 
             content.value = post.content;
 
-            offerCard.value = post.offer_card_id;
+            // show the two cards of this trade as the picked cards (the picture comes with the post)
+            offerCardId = post.offer_card_id;
             wantCardId = post.want_card_id;
-
-            if (post.post_type === "trade") {
-                wantSearch.value = post.trade_want || "";
-                wantChosen.textContent =
-                    "Looking for: " + post.trade_want;
-            }
+            showChosenCard(offerChosen, { name: post.trade_offer, image: post.offer_image });
+            showChosenCard(wantChosen, { name: post.trade_want, image: post.want_image });
+            offerToggle.textContent = "Change card";
+            wantToggle.textContent = "Change card";
 
             postType.value = "trade";
             tradeFields.style.display = "block";

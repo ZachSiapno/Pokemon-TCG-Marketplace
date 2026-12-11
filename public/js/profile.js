@@ -377,9 +377,17 @@ function showSetNamesInHistory() {
 
 // ---------- start ----------
 
-// The Collection tab is the one shown first (profile.html shows its box from the start),
-// so its button starts out selected. The pack history is loaded now too, so it is ready when its tab is clicked.
-collectionTab.classList.add("active");
+// A link can ask for another tab with ?tab=history or ?tab=trades
+// (for example profile.html?user=zach&tab=history).
+const wantedTab = new URLSearchParams(window.location.search).get("tab");
+if (wantedTab === "history") {
+    displayTab.click();
+} else if (wantedTab === "trades") {
+    tradesTab.click();
+} else {
+    collectionTab.classList.add("active");
+}
+
 if (username) {
     loadPackHistory();
 } else {
